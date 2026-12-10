@@ -14,8 +14,8 @@
 
   <main id="ui" class="ui">
     <section class="clock" aria-live="off">
-      <canvas id="clock" role="img" aria-label=""></canvas>
-      <canvas id="date" role="img" aria-label=""></canvas>
+      <div id="clock" class="time"><span id="time"></span><span id="ampm" class="ampm"></span></div>
+      <div id="date" class="date"></div>
     </section>
 
     <form id="search" class="search" action="https://search.brave.com/search" method="get" role="search">
@@ -45,7 +45,6 @@
     </form>
   </dialog>
 
-  <script src="pixelfont.js"></script>
   <script src="scene.js"></script>
   <script src="ui.js"></script>
 </body>

@@ -1,11 +1,11 @@
 # Comet Night: New Tab + Theme
 
-A cozy, animated **pixel-art night sky** for your new tab page, plus a matching browser theme.
+A cozy, animated **anime-style night sky** for your new tab page, plus a matching browser theme.
 Works in **Brave** and **Google Chrome** (and other Chromium browsers).
 
 ![Comet Night new tab, animated](docs/preview.gif)
 
-A big comet glides slowly across the sky. Its long tail shifts through cyan, teal, pink and violet. Stars twinkle, shooting stars streak past, and fluffy clouds drift by and light up as the comet passes. On a dark hilltop, someone sits and watches it all.
+A big comet glides slowly across a starry sky with a faint Milky Way. Its wide prismatic tail shifts through cyan, blue, pink and violet. Shooting stars streak past, and big billowing clouds with pink undersides drift by and light up as the comet passes. On a dark hilltop, someone sits and watches it all.
 
 Everything is drawn live in code. There are no image files and nothing is downloaded from the internet.
 
@@ -42,8 +42,8 @@ Click **+ Add** to add a website. Hover over a tile and click **⋯** to rename 
 
 ## Nice details
 
-- **Pixel art:** the scene is drawn at a tiny resolution (180 pixels tall) and scaled up with crisp pixel edges. Subtle CRT scanlines and a little color fringing add a retro feel.
-- **Light on your computer:** the animation is capped at 30 frames per second and pauses completely when the tab isn't visible.
+- **Hand-painted look, all code:** the sky is drawn at about 40% of your screen's resolution and scaled up, which keeps a soft, slightly retro texture. Faint CRT scanlines add to it.
+- **Light on your computer:** the animation runs at 20 frames per second and stops completely when the tab isn't visible. The scene's own memory is only a few MB, and the clouds are built in small steps so a new tab opens instantly.
 - **Reduced motion:** if your system has "reduce motion" turned on, everything moves at a slower, calmer pace.
 - **Private:** the page makes no network requests and has no analytics. Shortcuts and settings are stored only in your browser (`chrome.storage.local`). The search bar sends your search to Brave Search only when you press Enter.
 
@@ -52,9 +52,8 @@ Click **+ Add** to add a website. Hover over a tile and click **⋯** to rename 
 ```
 newtab/                 Manifest V3 new tab override
   index.html            markup only (no inline scripts, MV3 CSP-friendly)
-  scene.js              the procedural pixel-art renderer (canvas)
+  scene.js              the procedural sky renderer (canvas)
   ui.js                 clock, search, shortcuts, hide toggle, storage
-  pixelfont.js          original 5x7 bitmap font used for the clock
 theme/                  static Chrome theme (manifest "theme" key)
 scripts/
   generate-assets.mjs   draws every PNG (theme frame + icons) with a tiny built-in PNG encoder

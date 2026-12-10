@@ -7,7 +7,8 @@
   --pink: #F28AD0;
   --magenta: #C9579E;
   --lav: #E6E0FF;
-  --mono: "Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", "Courier New", monospace;
+  --mono: "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", -apple-system, "Helvetica Neue", "Inter", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", "SF Pro Display", -apple-system, "Helvetica Neue", "Inter", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -28,7 +29,6 @@ html, body {
   height: 100vh;
   display: block;
   image-rendering: pixelated;
-  image-rendering: crisp-edges;
 }
 
 /* CRT: fine scanlines at screen resolution + a soft vignette */
@@ -37,7 +37,7 @@ html, body {
   inset: 0;
   pointer-events: none;
   background:
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 2px, rgba(5, 4, 20, 0.16) 3px),
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 2px, rgba(5, 4, 20, 0.07) 3px),
     radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 60%, rgba(4, 3, 18, 0.45) 100%);
 }
 
@@ -66,18 +66,36 @@ body.ui-hidden .ui { opacity: 0; visibility: hidden; transition: opacity 0.4s ea
   user-select: none;
   pointer-events: none !important;
 }
-.clock canvas {
-  display: block;
-  image-rendering: pixelated;
-  /* glow + a hint of chromatic fringing */
-  filter:
-    drop-shadow(-2px 0 0 rgba(242, 138, 208, 0.35))
-    drop-shadow(2px 0 0 rgba(95, 227, 240, 0.35))
-    drop-shadow(0 0 14px rgba(95, 227, 240, 0.45))
-    drop-shadow(0 2px 2px rgba(11, 16, 48, 0.55));
+.time {
+  font-family: var(--display);
+  font-weight: 200;
+  font-size: clamp(64px, 15vh, 180px);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--lav);
+  text-shadow:
+    -1px 0 0 rgba(242, 138, 208, 0.35),
+    1px 0 0 rgba(95, 227, 240, 0.35),
+    0 0 18px rgba(95, 227, 240, 0.45),
+    0 0 60px rgba(91, 63, 168, 0.55);
 }
-#clock { height: clamp(56px, 13vh, 150px); }
-#date { height: clamp(10px, 2.1vh, 22px); opacity: 0.85; }
+.time .ampm {
+  margin-left: 0.18em;
+  font-size: 0.24em;
+  font-weight: 300;
+  letter-spacing: 0.14em;
+  opacity: 0.8;
+}
+.date {
+  font-family: var(--display);
+  font-size: clamp(12px, 1.9vh, 21px);
+  font-weight: 400;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  opacity: 0.88;
+  text-shadow: 0 0 12px rgba(95, 227, 240, 0.4), 0 1px 3px rgba(11, 16, 48, 0.7);
+}
 
 /* ---------- search ---------- */
 .search {
@@ -101,8 +119,7 @@ body.ui-hidden .ui { opacity: 0; visibility: hidden; transition: opacity 0.4s ea
   padding: 0 18px 0 42px;
   border-radius: 6px;
   border: 1px solid rgba(230, 224, 255, 0.18);
-  background: rgba(11, 16, 48, 0.42);
-  backdrop-filter: blur(6px);
+  background: rgba(11, 16, 48, 0.6);
   color: var(--lav);
   font: 15px var(--mono);
   letter-spacing: 0.02em;
@@ -111,10 +128,10 @@ body.ui-hidden .ui { opacity: 0; visibility: hidden; transition: opacity 0.4s ea
 }
 .search input::placeholder { color: rgba(230, 224, 255, 0.45); }
 .search input::-webkit-search-cancel-button { filter: invert(1) hue-rotate(180deg); opacity: 0.6; }
-.search input:hover { background: rgba(11, 16, 48, 0.55); }
+.search input:hover { background: rgba(11, 16, 48, 0.68); }
 .search input:focus {
   border-color: rgba(95, 227, 240, 0.6);
-  background: rgba(11, 16, 48, 0.62);
+  background: rgba(11, 16, 48, 0.74);
   box-shadow: 0 0 0 1px rgba(95, 227, 240, 0.25), 0 0 22px rgba(95, 227, 240, 0.25), 0 0 40px rgba(242, 138, 208, 0.12);
 }
 
@@ -137,8 +154,7 @@ body.ui-hidden .ui { opacity: 0; visibility: hidden; transition: opacity 0.4s ea
   gap: 8px;
   border-radius: 8px;
   border: 1px solid rgba(230, 224, 255, 0.12);
-  background: rgba(11, 16, 48, 0.35);
-  backdrop-filter: blur(4px);
+  background: rgba(14, 18, 56, 0.66);
   color: var(--lav);
   text-decoration: none;
   font: 11px var(--mono);
@@ -188,7 +204,7 @@ body.ui-hidden .ui { opacity: 0; visibility: hidden; transition: opacity 0.4s ea
 }
 .tile-wrap:hover .edit, .tile-wrap:focus-within .edit { opacity: 0.7; }
 .tile-wrap .edit:hover, .tile-wrap .edit:focus-visible { opacity: 1; background: rgba(230, 224, 255, 0.15); outline: none; }
-.tile.add { cursor: pointer; border-style: dashed; background: rgba(11, 16, 48, 0.2); }
+.tile.add { cursor: pointer; border-style: dashed; background: rgba(11, 16, 48, 0.5); }
 .tile.add .mono { background: transparent; color: var(--lav); box-shadow: none; font-size: 24px; opacity: 0.7; }
 
 /* ---------- hide toggle ---------- */
@@ -222,7 +238,7 @@ body.ui-hidden .toggle-ui:hover, body.ui-hidden .toggle-ui:focus-visible { opaci
   font-family: var(--mono);
   box-shadow: 0 0 40px rgba(95, 227, 240, 0.18), 0 0 80px rgba(242, 138, 208, 0.12);
 }
-.editor::backdrop { background: rgba(5, 6, 20, 0.55); backdrop-filter: blur(2px); }
+.editor::backdrop { background: rgba(5, 6, 20, 0.6); }
 .editor h2 { margin: 0 0 16px; font-size: 15px; font-weight: 600; letter-spacing: 0.06em; color: var(--cyan); }
 .editor label { display: block; margin-bottom: 12px; font-size: 12px; opacity: 0.9; }
 .editor input {

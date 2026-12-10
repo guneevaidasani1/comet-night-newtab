@@ -24,26 +24,8 @@
   };
 
   // ---------- clock ----------
-  const clockCanvas = $('clock'), dateCanvas = $('date');
-  const LAV = '#E6E0FF', LAV_CYAN = '#B9EDF7';
   const hour12 = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 === true;
   let lastClock = '';
-
-  function paintText(cv, text, size, suffix) {
-    const gap = 1;
-    let w = PixelFont.measure(text, gap) * size;
-    if (suffix) w += 2 + PixelFont.measure(suffix, gap);
-    const h = PixelFont.HEIGHT * size;
-    cv.width = w; cv.height = h;
-    const g = cv.getContext('2d');
-    const grad = g.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, LAV); grad.addColorStop(0.55, LAV); grad.addColorStop(1, LAV_CYAN);
-    g.fillStyle = grad;
-    const end = PixelFont.draw(g, text, 0, 0, size, gap);
-    if (suffix) PixelFont.draw(g, suffix, end - size + 2, h - PixelFont.HEIGHT, 1, gap);
-    // keep the on-screen size proportional to the font, whatever the text length
-    cv.style.aspectRatio = `${w} / ${h}`;
-  }
 
   function updateClock() {
     const now = new Date();
@@ -52,14 +34,13 @@
     let suffix = '';
     if (hour12) { suffix = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; }
     const time = `${hour12 ? h : String(h).padStart(2, '0')}:${m}`;
-    const date = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase();
+    const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
     const key = time + suffix + date;
     if (key === lastClock) return;
     lastClock = key;
-    paintText(clockCanvas, time, 2, suffix);
-    paintText(dateCanvas, date, 1);
-    clockCanvas.setAttribute('aria-label', `${time} ${suffix}`.trim());
-    dateCanvas.setAttribute('aria-label', date);
+    $('time').textContent = time;
+    $('ampm').textContent = suffix;
+    $('date').textContent = date;
   }
   updateClock();
   setInterval(updateClock, 1000);
