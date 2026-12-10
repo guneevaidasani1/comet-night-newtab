@@ -47,7 +47,7 @@
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
-  // value noise that repeats every `p` lattice cells in x (p = 0: no repeat), so cloud bands tile seamlessly
+  // value noise that repeats every `p` lattice cells in x (p = 0: no repeat), so patterns can tile seamlessly
   function vnoise(x, y, seed, p = 0) {
     let xi = Math.floor(x); const yi = Math.floor(y), xf = x - xi, yf = y - yi;
     let xj = xi + 1;
@@ -59,12 +59,6 @@
   function fbm(x, y, seed, oct = 4, p = 0) {
     let s = 0, a = 0.5, f = 1, n = 0;
     for (let i = 0; i < oct; i++) { s += a * vnoise(x * f, y * f, seed + i * 31, p * f); n += a; a *= 0.5; f *= 2; }
-    return s / n;
-  }
-  // "billow" noise: folded octaves give rounded, cauliflower-like lobes
-  function billow(x, y, seed, oct = 4, p = 0) {
-    let s = 0, a = 0.5, f = 1, n = 0;
-    for (let i = 0; i < oct; i++) { s += a * Math.abs(2 * vnoise(x * f, y * f, seed + i * 31, p * f) - 1); n += a; a *= 0.5; f *= 2; }
     return s / n;
   }
   const makeCanvas = (w, h) => {
@@ -80,7 +74,7 @@
     return c;
   }
 
-  // ---------- palette (anime twilight: electric blue sky, white-lavender clouds, pink horizon) ----------
+  // ---------- palette (anime twilight: electric blue sky, colourful haze, pink horizon) ----------
   const P = {
     top: hex('#040822'), deep: hex('#0A1452'), blue: hex('#1A2DB2'), electric: hex('#2B44DA'),
     violetBlue: hex('#4A3DC6'), orchid: hex('#9254CA'), magenta: hex('#C9579E'), blush: hex('#F5A3CE'),
@@ -90,11 +84,11 @@
   const SKY = [[0, P.top], [0.14, P.deep], [0.3, P.blue], [0.42, P.electric], [0.52, hex('#5B3FA8')], [0.62, hex('#C9579E')], [0.72, hex('#EE7FB8')], [0.82, hex('#F28AD0')], [1, hex('#F7A0CF')]];
 
   // ---------- world state ----------
-  let skyLayer, groundLayer, grassLayer, grassCtx, tailCanvas, tailCtx, tailImg, litCanvas, litCtx;
-  let stars = [], cloudLayers = [], blades = [];
+  let skyLayer, groundLayer, grassLayer, grassCtx, tailCanvas, tailCtx, tailImg;
+  let stars = [], blades = [];
   let hillTop, bloom, starGlow;
 
-  // ---------- sky: gradient, warm horizon, high wispy clouds, thousands of faint stars ----------
+  // ---------- sky: gradient, colourful haze, warm horizon, thousands of faint stars ----------
   function buildSky() {
     skyLayer = makeCanvas(W, H);
     const g = skyLayer.getContext('2d');
@@ -112,6 +106,13 @@
         const n = fbm(u / (40 * S), v / (16 * S), 5, 4);
         const wisp = smooth(0.5, 0.85, n) * smooth(H * 0.02, H * 0.15, y) * (1 - smooth(H * 0.4, H * 0.55, y));
         c = mix(c, P.wisp, wisp * 0.22);
+        // soft patches of colour drifting across the sky, stars showing through
+        const hz = smooth(H * 0.08, H * 0.3, y) * (1 - smooth(H * 0.8, H * 0.95, y));
+        const n1 = fbm(x / (45 * S), y / (22 * S), 91, 4), n2 = fbm(x / (38 * S) + 7, y / (26 * S), 92, 4), n3 = fbm(x / (55 * S) + 3, y / (18 * S), 93, 4);
+        c = mix(c, hex('#E0609E'), smooth(0.52, 0.78, n1) * 0.55 * hz); // rose
+        c = mix(c, hex('#3FC9C0'), smooth(0.58, 0.8, n2) * 0.4 * hz); // teal
+        c = mix(c, hex('#8B5BE0'), smooth(0.52, 0.76, n3) * 0.5 * hz); // violet
+        c = mix(c, hex('#FF9A8A'), smooth(0.62, 0.85, n2 * 0.5 + n1 * 0.5) * 0.3 * smooth(H * 0.45, H * 0.75, y) * hz); // coral
         const d = BAYER[(y & 3) * 4 + (x & 3)] * 3;
         const i = (y * W + x) * 4;
         D[i] = c[0] + d; D[i + 1] = c[1] + d; D[i + 2] = c[2] + d; D[i + 3] = 255;
@@ -120,9 +121,9 @@
     const r = rng(77);
     const n = Math.round((W * H) / 9);
     for (let k = 0; k < n; k++) {
-      const x = (r() * W) | 0, y = (r() * H * 0.82) | 0;
+      const x = (r() * W) | 0, y = (r() * H * 0.92) | 0;
       if (r() > 0.55) continue;
-      const fade = 1 - smooth(H * 0.45, H * 0.82, y);
+      const fade = 1 - 0.6 * smooth(H * 0.55, H * 0.92, y);
       const a = (0.1 + r() * r() * 0.6) * fade;
       const tint = r() < 0.12 ? P.cyan : r() < 0.12 ? P.pink : P.lav;
       const i = (y * W + x) * 4;
@@ -136,102 +137,14 @@
     const count = Math.round((W * H) / 260);
     stars = [];
     for (let i = 0; i < count; i++) {
-      const y = Math.floor(Math.pow(r(), 1.4) * H * 0.7);
+      const y = Math.floor(Math.pow(r(), 1.15) * H * 0.9);
       const bright = r() < 0.05;
       stars.push({
         x: Math.floor(r() * W), y, bright,
-        base: (bright ? 0.95 : 0.35 + r() * 0.5) * (1 - smooth(H * 0.35, H * 0.7, y) * 0.7),
+        base: (bright ? 0.95 : 0.35 + r() * 0.5) * (1 - smooth(H * 0.5, H * 0.9, y) * 0.5),
         speed: 0.5 + r() * 2.4, phase: r() * Math.PI * 2, tint: (r() * 3) | 0,
       });
     }
-  }
-
-  // ---------- clouds: soft, painterly noise masses that tile horizontally and drift ----------
-  // Pixel-art cumulus: a flat base, stacked round puffs, four flat tones with dithered steps.
-  const CLOUD_LAYERS = [
-    { // far, flatter clouds low over the horizon, lit pink from below
-      count: 4, yMin: 0.8, yMax: 0.9, wMin: 0.07, wMax: 0.12, tall: 0.26, seed: 11, speed: 0.35,
-      tones: ['#6A4EBC', '#B07CDA', '#F0B2E2', '#FFE8F7'], under: '#FF9ED6',
-    },
-    { // main clouds: white-lavender tops, electric-blue bodies, pink undersides
-      count: 3, yMin: 0.58, yMax: 0.72, wMin: 0.12, wMax: 0.19, tall: 0.38, seed: 23, speed: 0.8,
-      tones: ['#3440B6', '#6A7FE6', '#B6C0FA', '#F6F5FF'], under: '#E58CCB',
-    },
-  ];
-
-  function buildCloudLayer(cfg) {
-    const r = rng(cfg.seed);
-    const puffs = [];
-    let top = H, bottom = 0;
-    for (let i = 0; i < cfg.count; i++) {
-      const w = W * (cfg.wMin + r() * (cfg.wMax - cfg.wMin));
-      const cx = ((i + 0.5 + (r() - 0.5) * 0.5) / cfg.count) * W;
-      const base = Math.round(H * (cfg.yMin + r() * (cfg.yMax - cfg.yMin)));
-      const hgt = w * cfg.tall;
-      const n = Math.max(4, Math.round(w / (6 * S)));
-      const list = [];
-      for (let k = 0; k < n; k++) { // a dome of puffs: big in the middle, small at the ends
-        const u = k / (n - 1);
-        const rad = hgt * (0.28 + 0.5 * Math.sin(Math.PI * (0.1 + 0.8 * u))) * (0.85 + r() * 0.3);
-        list.push({ x: cx - w / 2 + u * w, y: base - rad * 0.55 - r() * hgt * 0.15, r: rad, base });
-      }
-      for (let k = 0; k < Math.round(n * 0.6); k++) { // cauliflower lumps on top
-        const u = 0.2 + r() * 0.6;
-        const rad = hgt * (0.18 + r() * 0.2);
-        list.push({ x: cx - w / 2 + u * w, y: base - hgt * (0.5 + 0.4 * Math.sin(Math.PI * u)) - rad * 0.2, r: rad, base });
-      }
-      list.sort((a, b) => a.y - b.y); // higher puffs sit behind lower ones
-      for (const q of list) { puffs.push(q); top = Math.min(top, q.y - q.r); }
-      bottom = Math.max(bottom, base);
-    }
-    const y0 = Math.max(0, Math.floor(top) - 1), h = Math.min(H, bottom + 1) - y0;
-    const tones = cfg.tones.map(hex), under = hex(cfg.under);
-    const base = makeCanvas(W, h), lit = makeCanvas(W, h);
-    const bg = base.getContext('2d'), lg = lit.getContext('2d');
-    const bi = bg.createImageData(W, h), li = lg.createImageData(W, h);
-    const Lx = 0.45, Ly = -0.75, Lz = 0.5; // light from above-right, where the comet is
-    for (let yy = 0; yy < h; yy++) {
-      const y = y0 + yy + 0.5;
-      for (let x = 0; x < W; x++) {
-        let hit = null, nx = 0, ny = 0;
-        for (const q of puffs) { // last covering puff wins (painter's order)
-          if (y > q.base + 0.5) continue;
-          for (let o = -W; o <= W; o += W) {
-            const dx = (x + 0.5 - q.x - o) / q.r, dy = (y - q.y) / q.r;
-            if (dx * dx + dy * dy <= 1) { hit = q; nx = dx; ny = dy; }
-          }
-        }
-        if (!hit) continue;
-        const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-        let l = nx * Lx + ny * Ly + nz * Lz; // -1..1
-        l = l * 0.5 + 0.5 + BAYER[((yy & 3) << 2) | (x & 3)] * 0.1;
-        let c = tones[clamp(Math.floor(l * 4.3 - 0.85), 0, 3)];
-        const fromBase = hit.base - y;
-        if ((ny > 0.35 && l < 0.58) || fromBase < 1.2 * S) c = under; // pink glow on the round bellies and flat underside
-        const i = (yy * W + x) * 4;
-        bi.data[i] = c[0]; bi.data[i + 1] = c[1]; bi.data[i + 2] = c[2]; bi.data[i + 3] = 255;
-        const lc = l > 0.6 ? [255, 255, 255] : P.cyan;
-        li.data[i] = lc[0]; li.data[i + 1] = lc[1]; li.data[i + 2] = lc[2];
-        li.data[i + 3] = (l > 0.6 ? 0.9 : 0.25) * 255;
-      }
-    }
-    bg.putImageData(bi, 0, 0);
-    lg.putImageData(li, 0, 0);
-    return { base, lit, y0, h, speed: cfg.speed * S, born: performance.now() };
-  }
-
-  // Clouds are built one layer per task after the first frame, then fade in.
-  let cloudGen = 0;
-  function buildClouds() {
-    cloudLayers = [];
-    const gen = ++cloudGen;
-    let i = 0;
-    const pump = () => {
-      if (gen !== cloudGen || i >= CLOUD_LAYERS.length) return;
-      cloudLayers.push(buildCloudLayer(CLOUD_LAYERS[i++]));
-      setTimeout(pump, 0);
-    };
-    setTimeout(pump, 0);
   }
 
   // ---------- ground: a grassy slope rising to the right, with someone sitting on it ----------
@@ -276,17 +189,19 @@
     // distant ridges on the left, then a round hill on the right with its crest against the sky
     const ridge = (yb, amp, f, col, rim) => {
       for (let x = 0; x < W; x++) {
-        const y = Math.round(H * yb + (fbm(x / (f * S), yb * 10, 31, 3) - 0.5) * amp * S);
+        const u = x / S;
+        const y = Math.round(H * yb + (Math.sin(u / f + yb * 9) * 0.6 + Math.sin(u / (f * 0.43) + yb * 4) * 0.3 + Math.sin(u / (f * 2.3)) * 0.4) * amp * 0.5 * S);
         g.fillStyle = css(col); g.fillRect(x, y, 1, H - y);
         if (rim) { g.fillStyle = css(rim); g.fillRect(x, y, 1, 1); }
       }
     };
-    ridge(0.88, 10, 30, hex('#2C2672'), hex('#4D46A6'));
-    ridge(0.94, 6, 18, hex('#141040'), null);
+    ridge(0.84, 9, 14, hex('#4A3A93'), hex('#7A62C4'));
+    ridge(0.895, 8, 10, hex('#2A2270'), hex('#4D44A6'));
+    ridge(0.95, 5, 7, hex('#141040'), hex('#261F62'));
     const crestX = W * 0.8, crestY = H * 0.67;
     const hillY = (x) => {
       const d = x < crestX ? (crestX - x) / (W * 0.4) : (x - crestX) / (W * 0.45);
-      return crestY + H * 0.36 * Math.pow(Math.min(d, 1.4), 1.7) + (fbm(x / (10 * S), 4.5, 44, 3) - 0.5) * 2.5 * S;
+      return crestY + H * 0.36 * Math.pow(Math.min(d, 1.4), 1.7) + (fbm(x / (16 * S), 4.5, 44, 2) - 0.5) * 1.5 * S;
     };
     hillTop = new Int16Array(W);
     for (let x = 0; x < W; x++) hillTop[x] = Math.round(hillY(x));
@@ -543,36 +458,6 @@
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  function drawClouds(time) {
-    const now = performance.now();
-    for (const L of cloudLayers) {
-      const fade = Math.min(1, (now - L.born) / 900);
-      const off = Math.floor((((time * L.speed) % W) + W) % W);
-      ctx.globalAlpha = fade;
-      ctx.drawImage(L.base, -off, L.y0);
-      ctx.drawImage(L.base, W - off, L.y0);
-      // the comet lights the cloud tops near it
-      const R = 70 * S;
-      const cy = comet.y - L.y0;
-      if (comet.x > -R && comet.x < W + R && cy < L.h + R) {
-        litCtx.globalCompositeOperation = 'copy';
-        litCtx.drawImage(L.lit, -off, 0);
-        litCtx.globalCompositeOperation = 'source-over';
-        litCtx.drawImage(L.lit, W - off, 0);
-        litCtx.globalCompositeOperation = 'destination-in';
-        const grd = litCtx.createRadialGradient(comet.x, cy, 0, comet.x, cy, R);
-        grd.addColorStop(0, 'rgba(0,0,0,0.9)');
-        grd.addColorStop(1, 'rgba(0,0,0,0)');
-        litCtx.fillStyle = grd;
-        litCtx.fillRect(0, 0, W, L.h);
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.drawImage(litCanvas, 0, 0, W, L.h, 0, L.y0, W, L.h);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-    }
-    ctx.globalAlpha = 1;
-  }
-
   // grass is redrawn every other frame into its own layer
   const GRASS = css(P.ground), GRASS_TIP = css(hex('#C9C2FF'));
   function paintGrass(time) {
@@ -613,7 +498,6 @@
     drawShooters();
     drawTail(t);
     drawHead(t, currentDt);
-    drawClouds(t);
     ctx.drawImage(groundLayer, 0, 0);
     if (frameNo++ % 2 === 0) paintGrass(t);
     ctx.drawImage(grassLayer, 0, 0);
@@ -652,9 +536,7 @@
     crt.style.width = `${W * cell}px`; crt.style.height = `${H * cell}px`;
     buildSky(); buildStars(); buildGround(); buildSprites();
     tailCanvas = makeCanvas(W, H); tailCtx = tailCanvas.getContext('2d'); tailImg = tailCtx.createImageData(W, H);
-    litCanvas = makeCanvas(W, H); litCtx = litCanvas.getContext('2d');
     grassLayer = makeCanvas(W, H); grassCtx = grassLayer.getContext('2d');
-    buildClouds();
     currentDt = 0; frameNo = 0;
     paintGrass(simTime);
     render();
