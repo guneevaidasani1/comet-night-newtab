@@ -76,7 +76,7 @@
 
   // ---------- palette (anime twilight: electric blue sky, colourful haze, pink horizon with small clouds) ----------
   const P = {
-    top: hex('#040822'), deep: hex('#0A1452'), blue: hex('#1A2DB2'), electric: hex('#2B44DA'),
+    top: hex('#090C4E'), deep: hex('#0A1452'), blue: hex('#1A2DB2'), electric: hex('#2B44DA'),
     violetBlue: hex('#4A3DC6'), orchid: hex('#9254CA'), magenta: hex('#C9579E'), blush: hex('#F5A3CE'),
     cyan: hex('#5FE3F0'), teal: hex('#3FC9B0'), pink: hex('#F28AD0'), lav: hex('#E6E0FF'), violet: hex('#5B3FA8'),
     wisp: hex('#8E9CF2'), ground: hex('#05081E'), rim: hex('#2D3596'),

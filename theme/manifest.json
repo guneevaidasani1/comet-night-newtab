@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Comet Night Theme",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A deep night-blue browser theme with comet-cyan accents, colour-matched to the Comet Night new tab.",
   "icons": {
     "128": "icons/icon128.png"
@@ -16,16 +16,16 @@
       "frame_inactive": [3, 5, 22],
       "frame_incognito": [4, 8, 34],
       "frame_incognito_inactive": [3, 5, 22],
-      "toolbar": [6, 9, 33],
+      "toolbar": [9, 11, 60],
       "tab_text": [230, 224, 255],
       "tab_background_text": [168, 158, 214],
       "tab_background_text_inactive": [128, 120, 172],
       "bookmark_text": [230, 224, 255],
       "toolbar_text": [230, 224, 255],
       "toolbar_button_icon": [95, 227, 240],
-      "omnibox_background": [33, 33, 95],
+      "omnibox_background": [36, 38, 82],
       "omnibox_text": [230, 224, 255],
-      "ntp_background": [6, 9, 33],
+      "ntp_background": [9, 11, 60],
       "ntp_text": [230, 224, 255],
       "ntp_link": [95, 227, 240]
     },

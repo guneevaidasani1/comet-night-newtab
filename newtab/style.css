@@ -107,7 +107,7 @@ body.ui-hidden .ui { opacity: 0; visibility: hidden; transition: opacity 0.4s ea
   padding: 0 18px 0 42px;
   border-radius: 6px;
   border: 1px solid rgba(230, 224, 255, 0.18);
-  background: rgba(11, 16, 48, 0.6);
+  background: rgb(36, 38, 82);
   color: var(--lav);
   font: 15px var(--mono);
   letter-spacing: 0.02em;
@@ -116,10 +116,10 @@ body.ui-hidden .ui { opacity: 0; visibility: hidden; transition: opacity 0.4s ea
 }
 .search input::placeholder { color: rgba(230, 224, 255, 0.45); }
 .search input::-webkit-search-cancel-button { filter: invert(1) hue-rotate(180deg); opacity: 0.6; }
-.search input:hover { background: rgba(11, 16, 48, 0.68); }
+.search input:hover { background: rgb(40, 42, 89); }
 .search input:focus {
   border-color: rgba(95, 227, 240, 0.6);
-  background: rgba(11, 16, 48, 0.62);
+  background: rgb(36, 38, 82);
   box-shadow: 0 0 0 1px rgba(95, 227, 240, 0.25), 0 0 22px rgba(95, 227, 240, 0.25), 0 0 40px rgba(242, 138, 208, 0.12);
 }
 
