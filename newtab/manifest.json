@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Comet Night New Tab",
+  "short_name": "Comet Night",
+  "version": "1.0.0",
+  "description": "A full-screen animated pixel-art comet night sky for your new tab page.",
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "permissions": ["storage"],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  }
+}

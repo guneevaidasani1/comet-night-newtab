@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>New Tab</title>
+  <link rel="icon" href="icons/icon16.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div class="crt" aria-hidden="true"></div>
+
+  <main id="ui" class="ui">
+    <section class="clock" aria-live="off">
+      <canvas id="clock" role="img" aria-label=""></canvas>
+      <canvas id="date" role="img" aria-label=""></canvas>
+    </section>
+
+    <form id="search" class="search" action="https://search.brave.com/search" method="get" role="search">
+      <svg class="search-icon" viewBox="0 0 7 7" aria-hidden="true"><path d="M1 0h3v1h1v3h-1v1h-3v-1h-1v-3h1zM1 1v3h3v-3zM4 5h1v1h1v1h-1v-1h-1z"/></svg>
+      <input id="q" name="q" type="search" placeholder="Search with Brave" autocomplete="off" spellcheck="false" aria-label="Search with Brave Search">
+    </form>
+
+    <nav id="shortcuts" class="shortcuts" aria-label="Shortcuts"></nav>
+  </main>
+
+  <button id="toggle-ui" class="toggle-ui" type="button" title="Hide / show everything (H)" aria-label="Hide or show the page controls">
+    <svg viewBox="0 0 9 7" aria-hidden="true"><path d="M3 0h3v1h2v1h1v3h-1v1h-2v1h-3v-1h-2v-1h-1v-3h1v-1h2zM4 2v3h1v-3z"/></svg>
+  </button>
+
+  <dialog id="editor" class="editor">
+    <form id="editor-form" method="dialog">
+      <h2 id="editor-title">Add shortcut</h2>
+      <label>Name<input id="ed-name" maxlength="24" autocomplete="off" required></label>
+      <label>URL<input id="ed-url" autocomplete="off" spellcheck="false" placeholder="example.com" required></label>
+      <p id="ed-error" class="ed-error" role="alert"></p>
+      <div class="ed-actions">
+        <button type="button" id="ed-remove" class="danger">Remove</button>
+        <span class="spacer"></span>
+        <button type="button" id="ed-cancel">Cancel</button>
+        <button type="submit" id="ed-save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="pixelfont.js"></script>
+  <script src="scene.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
