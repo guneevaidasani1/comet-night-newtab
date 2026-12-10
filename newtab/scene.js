@@ -74,7 +74,7 @@
     return c;
   }
 
-  // ---------- palette (anime twilight: electric blue sky, colourful haze, pink horizon) ----------
+  // ---------- palette (anime twilight: electric blue sky, colourful haze, pink horizon with small clouds) ----------
   const P = {
     top: hex('#040822'), deep: hex('#0A1452'), blue: hex('#1A2DB2'), electric: hex('#2B44DA'),
     violetBlue: hex('#4A3DC6'), orchid: hex('#9254CA'), magenta: hex('#C9579E'), blush: hex('#F5A3CE'),
@@ -85,7 +85,7 @@
 
   // ---------- world state ----------
   let skyLayer, groundLayer, grassLayer, grassCtx, tailCanvas, tailCtx, tailImg;
-  let stars = [], blades = [];
+  let stars = [], clouds = [], blades = [];
   let hillTop, bloom, starGlow;
 
   // ---------- sky: gradient, colourful haze, warm horizon, thousands of faint stars ----------
@@ -107,12 +107,10 @@
         const wisp = smooth(0.5, 0.85, n) * smooth(H * 0.02, H * 0.15, y) * (1 - smooth(H * 0.4, H * 0.55, y));
         c = mix(c, P.wisp, wisp * 0.22);
         // soft patches of colour drifting across the sky, stars showing through
-        const hz = smooth(H * 0.08, H * 0.3, y) * (1 - smooth(H * 0.8, H * 0.95, y));
-        const n1 = fbm(x / (45 * S), y / (22 * S), 91, 4), n2 = fbm(x / (38 * S) + 7, y / (26 * S), 92, 4), n3 = fbm(x / (55 * S) + 3, y / (18 * S), 93, 4);
+        const hz = smooth(H * 0.08, H * 0.3, y) * (1 - smooth(H * 0.4, H * 0.55, y));
+        const n1 = fbm(x / (45 * S), y / (22 * S), 91, 4), n3 = fbm(x / (55 * S) + 3, y / (18 * S), 93, 4);
         c = mix(c, hex('#E0609E'), smooth(0.52, 0.78, n1) * 0.55 * hz); // rose
-        c = mix(c, hex('#3FC9C0'), smooth(0.58, 0.8, n2) * 0.4 * hz); // teal
         c = mix(c, hex('#8B5BE0'), smooth(0.52, 0.76, n3) * 0.5 * hz); // violet
-        c = mix(c, hex('#FF9A8A'), smooth(0.62, 0.85, n2 * 0.5 + n1 * 0.5) * 0.3 * smooth(H * 0.45, H * 0.75, y) * hz); // coral
         const d = BAYER[(y & 3) * 4 + (x & 3)] * 3;
         const i = (y * W + x) * 4;
         D[i] = c[0] + d; D[i + 1] = c[1] + d; D[i + 2] = c[2] + d; D[i + 3] = 255;
@@ -144,6 +142,71 @@
         base: (bright ? 0.95 : 0.35 + r() * 0.5) * (1 - smooth(H * 0.5, H * 0.9, y) * 0.5),
         speed: 0.5 + r() * 2.4, phase: r() * Math.PI * 2, tint: (r() * 3) | 0,
       });
+    }
+  }
+
+  // ---------- clouds: small pixel-art clouds drifting through the pink horizon (from v1.0) ----------
+  // A union of circles with a flat base, shaded in three tones with a bright top edge.
+  function cloudSprite(r, w, h, pal) {
+    const blobs = [];
+    const n = 3 + Math.floor(w / (9 * S));
+    const maxR = (h - 3) / 1.75;
+    for (let i = 0; i < n; i++) {
+      const cx = 4 + ((i + 0.5) / n) * (w - 8) + (r() - 0.5) * 4 * S;
+      const env = Math.pow(Math.sin((Math.PI * cx) / w), 0.7); // taller in the middle
+      const rad = Math.max(2.5, maxR * env * (0.6 + r() * 0.4));
+      blobs.push([cx, h - 2 - rad * 0.75, rad]);
+    }
+    blobs.push([w / 2 + (r() - 0.5) * w * 0.2, h - 2 - maxR * 0.75, maxR]); // main dome
+    const filled = (x, y) => {
+      if (y > h - 2 || y < 0 || x < 0 || x >= w) return false;
+      for (const [cx, cy, rad] of blobs) if ((x - cx) ** 2 + (y - cy) ** 2 <= rad * rad) return true;
+      return false;
+    };
+    const t = Math.max(2, Math.round(2 * S)); // thickness of the bright top edge
+    const cv = makeCanvas(w, h), g = cv.getContext('2d'), img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!filled(x, y)) continue;
+      const top = !filled(x, y - 1) || !filled(x, y - t);
+      const shadow = y >= h - 2 - 2 * S || !filled(x, y + t);
+      const d = BAYER[(y & 3) * 4 + (x & 3)];
+      let c;
+      if (top) c = pal.hi;
+      else if (shadow) c = d > 0.1 ? pal.body : pal.lo;
+      else c = (!filled(x, y - t - 1) && d > -0.2) ? pal.hi : pal.body;
+      img.data.set([c[0], c[1], c[2], pal.alpha * 255], (y * w + x) * 4);
+    }
+    g.putImageData(img, 0, 0);
+    return cv;
+  }
+
+  function buildClouds() {
+    const r = rng(99);
+    const layers = [
+      { n: 3, w: [40, 70], h: [9, 13], y: [0.7, 0.8], speed: 0.5, pal: { hi: hex('#9A6CC8'), body: hex('#6E4AA8'), lo: hex('#55388E'), alpha: 0.8 } },
+      { n: 3, w: [34, 60], h: [11, 16], y: [0.56, 0.68], speed: 1.0, pal: { hi: hex('#E2B8F2'), body: hex('#A87CD2'), lo: hex('#8058B4'), alpha: 0.85 } },
+      { n: 2, w: [44, 72], h: [14, 20], y: [0.62, 0.72], speed: 1.7, pal: { hi: hex('#FFD6EE'), body: hex('#E39AD6'), lo: hex('#B46CBC'), alpha: 0.9 } },
+    ];
+    clouds = [];
+    const scale = Math.max(1, W / (320 * S));
+    for (const L of layers) {
+      const count = Math.round(L.n * scale);
+      for (let i = 0; i < count; i++) {
+        const w = Math.round((L.w[0] + r() * (L.w[1] - L.w[0])) * S);
+        const h = Math.round((L.h[0] + r() * (L.h[1] - L.h[0])) * S);
+        clouds.push({
+          img: cloudSprite(r, w, h, L.pal), w, h, speed: L.speed * S * (0.8 + r() * 0.4),
+          x0: ((i + r() * 0.6) / count) * (W + w), y: Math.round(H * (L.y[0] + r() * (L.y[1] - L.y[0]))) - h,
+        });
+      }
+    }
+  }
+
+  function drawClouds(time) {
+    for (const c of clouds) {
+      const span = W + c.w;
+      const x = Math.floor((((c.x0 - time * c.speed) % span) + span) % span) - c.w;
+      ctx.drawImage(c.img, x, c.y);
     }
   }
 
@@ -498,6 +561,7 @@
     drawShooters();
     drawTail(t);
     drawHead(t, currentDt);
+    drawClouds(t);
     ctx.drawImage(groundLayer, 0, 0);
     if (frameNo++ % 2 === 0) paintGrass(t);
     ctx.drawImage(grassLayer, 0, 0);
@@ -534,7 +598,7 @@
     canvas.style.width = `${W * cell}px`; canvas.style.height = `${H * cell}px`;
     crt.style.setProperty('--cell', `${cell}px`);
     crt.style.width = `${W * cell}px`; crt.style.height = `${H * cell}px`;
-    buildSky(); buildStars(); buildGround(); buildSprites();
+    buildSky(); buildStars(); buildClouds(); buildGround(); buildSprites();
     tailCanvas = makeCanvas(W, H); tailCtx = tailCanvas.getContext('2d'); tailImg = tailCtx.createImageData(W, H);
     grassLayer = makeCanvas(W, H); grassCtx = grassLayer.getContext('2d');
     currentDt = 0; frameNo = 0;
