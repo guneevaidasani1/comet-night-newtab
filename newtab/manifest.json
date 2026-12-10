@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Comet Night New Tab",
   "short_name": "Comet Night",
-  "version": "1.1.0",
-  "description": "A full-screen animated anime-style comet night sky for your new tab page.",
+  "version": "1.2.0",
+  "description": "A full-screen animated comet night sky on a retro dot-matrix screen, for your new tab page.",
   "chrome_url_overrides": {
     "newtab": "index.html"
   },

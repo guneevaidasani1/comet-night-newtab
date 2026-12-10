@@ -1,28 +1,23 @@
-// Comet Night: a procedural anime-style night sky rendered to a canvas and gently upscaled.
+// Comet Night: a procedural, anime-inspired comet sky shown on a dot-matrix "screen".
+// The scene is painted at cell resolution (~195 rows) and every canvas pixel becomes one dot.
 // Everything here is generated in code; there are no image files.
 'use strict';
 
 (() => {
   const canvas = document.getElementById('sky');
   const ctx = canvas.getContext('2d', { alpha: false });
+  const crt = document.querySelector('.crt');
 
-  // Internal resolution follows the screen (~2.5 screen px per scene px), so it stays crisp
-  // on 1080p and 4K alike. S scales every size that was designed for a 180px-tall scene.
-  let W = 640, H = 360, S = 2;
+  let W = 350, H = 196, S = 1, cell = 5;
 
   const params = new URLSearchParams(location.search);
   const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
   let reduced = motionQuery.matches;
 
-  const COMET_PERIOD = 48; // seconds for one full pass (loops seamlessly)
+  const COMET_PERIOD = 80; // seconds for one full pass (loops seamlessly)
 
-  // ---------- palette & helpers ----------
+  // ---------- helpers ----------
   const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
-  const C = {
-    navy: hex('#0B1030'), indigo: hex('#1C1F5E'), violet: hex('#5B3FA8'),
-    cyan: hex('#5FE3F0'), teal: hex('#3FC9B0'), pink: hex('#F28AD0'),
-    magenta: hex('#C9579E'), lav: hex('#E6E0FF'),
-  };
   const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -39,8 +34,7 @@
     }
     return stops[stops.length - 1][1];
   }
-
-  function rng(seed) { // mulberry32: deterministic, so a resize redraws the same world
+  function rng(seed) { // mulberry32
     return () => {
       seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
       let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -48,25 +42,31 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-
-  // smooth value noise + fractal sum, for haze, clouds and ridgelines
   function hash2(x, y, seed) {
     let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
-  function vnoise(x, y, seed) {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  // value noise that repeats every `p` lattice cells in x (p = 0: no repeat), so cloud bands tile seamlessly
+  function vnoise(x, y, seed, p = 0) {
+    let xi = Math.floor(x); const yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    let xj = xi + 1;
+    if (p) { xi = ((xi % p) + p) % p; xj = ((xj % p) + p) % p; }
     const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed), c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+    const a = hash2(xi, yi, seed), b = hash2(xj, yi, seed), c = hash2(xi, yi + 1, seed), d = hash2(xj, yi + 1, seed);
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   }
-  function fbm(x, y, seed, oct = 4) {
+  function fbm(x, y, seed, oct = 4, p = 0) {
     let s = 0, a = 0.5, f = 1, n = 0;
-    for (let i = 0; i < oct; i++) { s += a * vnoise(x * f, y * f, seed + i * 31); n += a; a *= 0.5; f *= 2; }
+    for (let i = 0; i < oct; i++) { s += a * vnoise(x * f, y * f, seed + i * 31, p * f); n += a; a *= 0.5; f *= 2; }
     return s / n;
   }
-
+  // "billow" noise: folded octaves give rounded, cauliflower-like lobes
+  function billow(x, y, seed, oct = 4, p = 0) {
+    let s = 0, a = 0.5, f = 1, n = 0;
+    for (let i = 0; i < oct; i++) { s += a * Math.abs(2 * vnoise(x * f, y * f, seed + i * 31, p * f) - 1); n += a; a *= 0.5; f *= 2; }
+    return s / n;
+  }
   const makeCanvas = (w, h) => {
     const c = document.createElement('canvas');
     c.width = Math.max(1, w); c.height = Math.max(1, h);
@@ -80,228 +80,182 @@
     return c;
   }
 
-  // ---------- world state (rebuilt on resize) ----------
-  let skyLayer, groundLayer, tailCanvas, tailCtx, tailImg, TW, TH;
-  let stars = [], clouds = [], blades = [];
-  let hillTop, horizonY;
-  let bloom, starGlow, coreGlow;
+  // ---------- palette (anime twilight: electric blue sky, white-lavender clouds, pink horizon) ----------
+  const P = {
+    top: hex('#040822'), deep: hex('#0A1452'), blue: hex('#1A2DB2'), electric: hex('#2B44DA'),
+    violetBlue: hex('#4A3DC6'), orchid: hex('#9254CA'), magenta: hex('#C9579E'), blush: hex('#F5A3CE'),
+    cyan: hex('#5FE3F0'), teal: hex('#3FC9B0'), pink: hex('#F28AD0'), lav: hex('#E6E0FF'), violet: hex('#5B3FA8'),
+    wisp: hex('#8E9CF2'), ground: hex('#05081E'), rim: hex('#2D3596'),
+  };
+  const SKY = [[0, P.top], [0.15, P.deep], [0.36, P.blue], [0.55, P.electric], [0.7, P.violetBlue], [0.8, P.orchid], [0.9, P.magenta], [1, P.blush]];
 
-  const SKY_STOPS = [
-    [0, hex('#070A22')], [0.26, C.navy], [0.46, hex('#1C2A78')], [0.62, hex('#3446B0')], [0.74, C.violet],
-    [0.85, C.magenta], [0.95, C.pink], [1, hex('#F7A8DC')],
-  ];
+  // ---------- world state ----------
+  let skyLayer, groundLayer, grassLayer, grassCtx, tailCanvas, tailCtx, tailImg, litCanvas, litCtx;
+  let stars = [], cloudLayers = [], blades = [];
+  let hillTop, bloom, starGlow;
 
-  // The Milky Way: a soft diagonal band of haze and dense faint stars.
-  function bandAt(x, y) {
-    const bx = x / W, by = y / H;
-    const d = by - (0.02 + 0.5 * bx);
-    const n = fbm(x / (55 * S), y / (55 * S), 7, 3);
-    return Math.exp(-((d / 0.15) ** 2)) * (0.45 + 0.75 * n) * smooth(horizonY, horizonY - 70 * S, y);
-  }
-
+  // ---------- sky: gradient, warm horizon, high wispy clouds, thousands of faint stars ----------
   function buildSky() {
     skyLayer = makeCanvas(W, H);
     const g = skyLayer.getContext('2d');
-    const img = g.createImageData(W, H);
-    const D = img.data;
-    // the noisy haze is computed on a coarse grid (it is soft anyway): ~16x less work
-    const Q = 6, hw = Math.ceil(W / Q) + 2, hh = Math.ceil(H / Q) + 2;
-    const haze = new Float32Array(hw * hh * 3);
-    for (let gy = 0; gy < hh; gy++) for (let gx = 0; gx < hw; gx++) {
-      const x = gx * Q, y = gy * Q;
-      const band = bandAt(x, y);
-      const j = (gy * hw + gx) * 3;
-      if (band < 0.01) continue;
-      const dust = 1 - 0.55 * smooth(0.55, 0.75, fbm(x / (18 * S), y / (18 * S), 3, 3)) * Math.min(1, band * 1.4);
-      const h = band * dust * 30;
-      const hc = mix(hex('#4A5BD0'), C.pink, fbm(x / (90 * S), y / (90 * S), 11, 2));
-      haze[j] = (hc[0] / 255) * h; haze[j + 1] = (hc[1] / 255) * h * 0.85; haze[j + 2] = (hc[2] / 255) * h;
-    }
+    const img = g.createImageData(W, H), D = img.data;
+    const ca = Math.cos(-0.32), sa = Math.sin(-0.32); // wisps lean along the comet's path
     for (let y = 0; y < H; y++) {
-      const base = gradient(SKY_STOPS, y / (horizonY + 6 * S));
-      const fy = y / Q, y0 = fy | 0, ty = fy - y0;
+      const base = gradient(SKY, y / H);
       for (let x = 0; x < W; x++) {
-        // broad warm glow low on the right, behind the hill
-        const gx = (x - W * 0.62) / (W * 0.7), gy = (y - horizonY) / (H * 0.55);
-        const glow = Math.max(0, 1 - gx * gx - gy * gy) * 16;
-        const fx = x / Q, x0 = fx | 0, tx = fx - x0;
-        const a = (y0 * hw + x0) * 3, b = a + 3, c = a + hw * 3, e = c + 3;
-        const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
-        const d = BAYER[(y & 3) * 4 + (x & 3)] * 1.6; // tiny dither, just enough to stop banding
+        let c = base;
+        // warm pink glow low on the left, where the horizon shows
+        const wx = (x - W * 0.08) / (W * 0.55), wy = (y - H * 0.98) / (H * 0.32);
+        c = mix(c, P.blush, Math.exp(-(wx * wx + wy * wy)) * 0.55);
+        // high, thin wisps in the upper sky
+        const u = x * ca - y * sa, v = x * sa + y * ca;
+        const n = fbm(u / (40 * S), v / (16 * S), 5, 4);
+        const wisp = smooth(0.5, 0.85, n) * smooth(H * 0.02, H * 0.15, y) * (1 - smooth(H * 0.4, H * 0.55, y));
+        c = mix(c, P.wisp, wisp * 0.22);
+        const d = BAYER[(y & 3) * 4 + (x & 3)] * 3;
         const i = (y * W + x) * 4;
-        D[i] = base[0] + glow + haze[a] * w00 + haze[b] * w10 + haze[c] * w01 + haze[e] * w11 + d;
-        D[i + 1] = base[1] + glow * 0.4 + haze[a + 1] * w00 + haze[b + 1] * w10 + haze[c + 1] * w01 + haze[e + 1] * w11 + d;
-        D[i + 2] = base[2] + glow * 0.8 + haze[a + 2] * w00 + haze[b + 2] * w10 + haze[c + 2] * w01 + haze[e + 2] * w11 + d;
-        D[i + 3] = 255;
+        D[i] = c[0] + d; D[i + 1] = c[1] + d; D[i + 2] = c[2] + d; D[i + 3] = 255;
       }
     }
-    // thousands of static faint stars, denser inside the Milky Way
     const r = rng(77);
-    const n = Math.round((W * H) / 40);
+    const n = Math.round((W * H) / 9);
     for (let k = 0; k < n; k++) {
-      const x = (r() * W) | 0, y = (r() * horizonY) | 0;
-      const band = bandAt(x, y);
-      if (r() > 0.18 + band * 1.2) continue;
-      const fade = smooth(horizonY, horizonY - 60 * S, y);
-      const a = (0.12 + r() * 0.45) * fade;
-      const tint = r() < 0.15 ? C.cyan : r() < 0.15 ? C.pink : C.lav;
+      const x = (r() * W) | 0, y = (r() * H * 0.82) | 0;
+      if (r() > 0.55) continue;
+      const fade = 1 - smooth(H * 0.45, H * 0.82, y);
+      const a = (0.1 + r() * r() * 0.6) * fade;
+      const tint = r() < 0.12 ? P.cyan : r() < 0.12 ? P.pink : P.lav;
       const i = (y * W + x) * 4;
-      for (let c = 0; c < 3; c++) D[i + c] += (tint[c] - D[i + c]) * a;
+      for (let ch = 0; ch < 3; ch++) D[i + ch] += (tint[ch] - D[i + ch]) * a;
     }
     g.putImageData(img, 0, 0);
   }
 
   function buildStars() {
     const r = rng(1234);
-    const count = Math.round((W * H) / 380);
-    const tints = [C.lav, C.lav, C.lav, C.cyan, C.pink, mix(C.lav, C.cyan, 0.5)];
+    const count = Math.round((W * H) / 260);
     stars = [];
     for (let i = 0; i < count; i++) {
-      const y = Math.floor(Math.pow(r(), 1.3) * horizonY * 0.95);
-      const fade = clamp((horizonY - y) / (H * 0.35), 0.12, 1);
-      const bright = r() < 0.035;
+      const y = Math.floor(Math.pow(r(), 1.4) * H * 0.7);
+      const bright = r() < 0.05;
       stars.push({
-        x: Math.floor(r() * W), y,
-        base: (bright ? 0.9 : 0.3 + r() * 0.55) * fade,
-        speed: 0.5 + r() * 2.4, phase: r() * Math.PI * 2,
-        tint: bright ? 0 : (r() * tints.length) | 0, bright,
-        size: bright ? (5 + r() * 4) * S : 0,
+        x: Math.floor(r() * W), y, bright,
+        base: (bright ? 0.95 : 0.35 + r() * 0.5) * (1 - smooth(H * 0.35, H * 0.7, y) * 0.7),
+        speed: 0.5 + r() * 2.4, phase: r() * Math.PI * 2, tint: (r() * 3) | 0,
       });
     }
-    stars.sort((a, b) => a.tint - b.tint);
-    stars.tintStyles = tints.map((c) => css(c));
   }
 
-  // A soft, volumetric cloud: a density field (domes + fractal noise) lit from above.
-  function cloudSprite(w, h, pal, seed) {
-    const r = rng(seed * 7919);
-    const Z = 2; // density field resolution divisor (drawn back up with smoothing)
-    // big domes along a common base, each crowned with smaller puffs: a cauliflower cumulus
-    const blobs = [];
-    const n = 3 + Math.floor(w / (22 * S));
-    const maxR = (h - 3 * S) / 1.7;
-    const domes = [];
-    for (let i = 0; i < n; i++) {
-      const cx = w * 0.16 + ((i + 0.5) / n) * w * 0.68 + (r() - 0.5) * 6 * S;
-      const env = Math.pow(Math.sin((Math.PI * cx) / w), 0.7);
-      const rad = maxR * (0.35 + 0.65 * env) * (0.6 + r() * 0.4);
-      domes.push([cx, h - 2 * S - rad * 0.55, rad]);
+  // ---------- clouds: soft, painterly noise masses that tile horizontally and drift ----------
+  // Each bank is a row of cumulus towers: flat bases, billowy noisy tops, gaps between clusters.
+  const CLOUD_LAYERS = [
+    { // far bank near the horizon: lower, hazier, pink-lit
+      base: 0.9, tower: 0.2, seed: 11, speed: 0.35, alpha: 0.92, cover: 0.5, puff: 12,
+      hi: hex('#FFE4F5'), body: hex('#8C7CE2'), shadow: hex('#4C3EB6'), pinkAmt: 0.85,
+    },
+    { // main bank: tall towers, white-lavender tops, electric-blue bodies, pink undersides
+      base: 0.74, tower: 0.38, seed: 23, speed: 0.8, alpha: 0.98, cover: 0.45, puff: 16,
+      hi: hex('#F7F6FF'), body: hex('#7186EC'), shadow: hex('#2C3AB6'), pinkAmt: 0.65,
+    },
+  ];
+
+  function buildCloudLayer(cfg) {
+    const TH = cfg.tower * H, baseY = cfg.base * H;
+    const y0 = Math.max(0, Math.floor(baseY - TH * 1.45)), y1 = Math.min(H, Math.ceil(baseY + 4 * S)), h = y1 - y0;
+    // periods that divide the width exactly, so each bank repeats with no seam as it drifts
+    const perT = Math.max(2, Math.round(W / (55 * S))), sxT = W / perT;
+    const perP = Math.max(2, Math.round(W / (cfg.puff * S))), sxP = W / perP;
+    const tower = new Float32Array(W), baseLine = new Float32Array(W);
+    for (let x = 0; x < W; x++) {
+      const g = fbm(x / sxT, 3.3, cfg.seed + 3, 3, perT);
+      const env = smooth(1 - cfg.cover - 0.25, 1 - cfg.cover + 0.35, g);
+      tower[x] = TH * Math.pow(env, 0.7) * (0.75 + 0.25 * fbm(x / sxP, 9.1, cfg.seed + 5, 2, perP)); // rounded humps, not peaks
+      baseLine[x] = baseY + (fbm(x / sxP, 1.7, cfg.seed + 9, 2, perP) - 0.5) * 3 * S;
     }
-    domes.push([w * (0.38 + r() * 0.24), h - 2 * S - maxR * 0.62, maxR]);
-    for (const [cx, cy, rad] of domes) {
-      blobs.push([cx, cy, rad]);
-      const puffs = 3 + Math.floor(r() * 3);
-      for (let j = 0; j < puffs; j++) {
-        const ang = -Math.PI * (0.12 + 0.76 * ((j + r() * 0.8) / puffs));
-        const pr = rad * (0.32 + r() * 0.2);
-        blobs.push([cx + Math.cos(ang) * rad * 0.72, cy + Math.sin(ang) * rad * 0.62, pr]);
+    const dens = new Float32Array(W * h).fill(-1);
+    for (let yy = 0; yy < h; yy++) {
+      const y = y0 + yy;
+      for (let x = 0; x < W; x++) {
+        const T = tower[x];
+        if (T < 1) continue;
+        const sH = (baseLine[x] - y) / T; // 0 at the base, 1 at the top of the tower
+        if (sH < -0.2 || sH > 1.45) continue;
+        const n = 0.6 * (1 - billow(x / sxP, y / (cfg.puff * S), cfg.seed, 3, perP)) + 0.4 * fbm(x / sxP, y / (cfg.puff * S), cfg.seed + 2, 3, perP);
+        dens[yy * W + x] = ((1 - sH) * 0.9 + (n - 0.5) * 0.95) * smooth(-0.1, 0.06, sH);
       }
     }
-    // grow the sprite so no puff is clipped flat at its edges
-    const pad = 2 * S;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity;
-    for (const [cx, cy, rad] of blobs) { minX = Math.min(minX, cx - rad); maxX = Math.max(maxX, cx + rad); minY = Math.min(minY, cy - rad); }
-    const ox = pad - minX, oy = Math.max(0, pad - minY);
-    for (const b of blobs) { b[0] += ox; b[1] += oy; }
-    w = Math.ceil(maxX - minX + 2 * pad); h = Math.ceil(h + oy);
-    // painter's order: higher puffs first, so lower domes overlap them like real cumulus
-    blobs.sort((a, b) => a[1] - b[1]);
-    const nb = blobs.length, B = new Float32Array(blobs.flat()), Binv = new Float32Array(blobs.map((b) => 1 / (b[2] * b[2])));
-    const cw = Math.ceil(w / Z), ch = Math.ceil(h / Z);
-    const base = makeCanvas(cw, ch), lit = makeCanvas(cw, ch);
+    const base = makeCanvas(W, h), lit = makeCanvas(W, h);
     const bg = base.getContext('2d'), lg = lit.getContext('2d');
-    const bi = bg.createImageData(cw, ch), li = lg.createImageData(cw, ch);
-    const deep = mix(pal.body, C.navy, 0.45);
-    const Lx = -0.25, Ly = -0.75, Lz = 0.61; // light from above (and a little from the left)
-    for (let Y = 0; Y < ch; Y++) for (let X = 0; X < cw; X++) {
-      const x = X * Z + Z / 2, y = Y * Z + Z / 2;
-      const wob = 1 + (vnoise(x / (4 * S), y / (4 * S), seed) - 0.5) * 0.28; // ragged, billowy edges
-      let front = -1, fq = 1, cover = 0;
-      for (let k = 0; k < nb; k++) {
-        const bx = x - B[k * 3], by = y - B[k * 3 + 1];
-        const q = (bx * bx + by * by) * Binv[k] * wob;
-        if (q < 1) { front = k; fq = q; }
-        const e = 1 - smooth(0.82, 1, q);
-        if (e > cover) cover = e;
+    const bi = bg.createImageData(W, h), li = lg.createImageData(W, h);
+    const lx = Math.round(1 * S), ly = Math.round(2 * S); // light from above, slightly right (the comet)
+    const pink = mix(P.pink, P.magenta, 0.2);
+    for (let yy = 0; yy < h; yy++) {
+      const y = y0 + yy;
+      for (let x = 0; x < W; x++) {
+        const d = dens[yy * W + x];
+        const a = smooth(0.12, 0.3, d);
+        if (a <= 0.01) continue;
+        const ly2 = yy - ly;
+        const dl = ly2 < 0 ? -1 : dens[ly2 * W + ((x + lx) % W)];
+        const edge = d - Math.max(dl, -0.2); // > 0 where the surface faces the light
+        const T = Math.max(1, tower[x]);
+        const sH = clamp((baseLine[x] - y) / T, 0, 1);
+        const hi = smooth(0.05, 0.3, edge);
+        // puffy lobes inside the mass: bright rounded tops, blue crevices between them
+        const lobe = 1 - billow(x / (sxP * 0.55), y / (cfg.puff * S * 0.55), cfg.seed + 17, 2, perP * 2);
+        let c = mix(cfg.shadow, cfg.body, smooth(-0.1, 0.5, sH) * 0.7 + lobe * 0.3);
+        c = mix(c, cfg.hi, Math.min(1, hi * 0.9 + smooth(0.55, 0.95, lobe) * 0.55 * smooth(0, 0.6, sH) + smooth(0.5, 1, sH) * 0.25));
+        c = mix(c, cfg.shadow, smooth(0.35, 0.1, lobe) * 0.35);
+        c = mix(c, pink, smooth(0.35, 0, sH) * cfg.pinkAmt * (1 - hi * 0.5)); // glow from the horizon below
+        const i = (yy * W + x) * 4;
+        bi.data[i] = c[0]; bi.data[i + 1] = c[1]; bi.data[i + 2] = c[2];
+        bi.data[i + 3] = a * cfg.alpha * 255;
+        const lc = mix(P.cyan, [255, 255, 255], hi * 0.6);
+        li.data[i] = lc[0]; li.data[i + 1] = lc[1]; li.data[i + 2] = lc[2];
+        li.data[i + 3] = a * (0.12 + hi * 0.88) * 255;
       }
-      const flat = smooth(h - 1, h - 3 * S, y); // flat cloud base
-      const a = cover * flat;
-      if (front < 0 || a <= 0.01) continue;
-      // sphere shading of the front-most puff
-      const r0 = 1 / Math.sqrt(Binv[front]);
-      const nx = (x - B[front * 3]) / r0, ny = (y - B[front * 3 + 1]) / r0;
-      const nz = Math.sqrt(Math.max(0, 1 - fq));
-      const lam = nx * Lx + ny * Ly + nz * Lz;
-      const v = y / h;
-      let c = mix(deep, pal.body, smooth(-0.35, 0.35, lam));
-      c = mix(c, pal.hi, smooth(0.35, 0.95, lam));
-      c = mix(c, pal.lo, Math.min(0.85, smooth(0.2, 1, ny) * 0.55 + smooth(0.55, 1, v) * 0.55)); // pink from the horizon
-      const tex = 0.96 + vnoise(x / (1.4 * S), y / (1.4 * S), seed + 5) * 0.08;
-      const i = (Y * cw + X) * 4;
-      bi.data[i] = c[0] * tex; bi.data[i + 1] = c[1] * tex; bi.data[i + 2] = c[2] * tex;
-      bi.data[i + 3] = a * pal.alpha * 255;
-      const light = smooth(0.2, 0.9, lam);
-      const lc = mix(C.pink, C.cyan, light);
-      li.data[i] = lc[0]; li.data[i + 1] = lc[1]; li.data[i + 2] = lc[2];
-      li.data[i + 3] = a * (0.15 + light * 0.85) * 255;
     }
     bg.putImageData(bi, 0, 0);
     lg.putImageData(li, 0, 0);
-    return { base, lit, w, h, oy };
+    return { base, lit, y0, h, speed: cfg.speed * S, born: performance.now() };
   }
 
+  // Clouds are built one layer per task after the first frame, then fade in.
+  let cloudGen = 0;
   function buildClouds() {
-    const r = rng(99);
-    // three overlapping banks: far (hazy), a big billowing middle, and a pink-lit front row
-    const layers = [
-      { n: 3, w: [110, 170], h: [26, 38], y: [0.6, 0.69], speed: 0.4, pal: { hi: hex('#A9AEF2'), body: hex('#5560B8'), lo: hex('#A4579E'), alpha: 0.88 } },
-      { n: 3, w: [100, 160], h: [40, 60], y: [0.4, 0.52], speed: 0.8, pal: { hi: hex('#F4F6FF'), body: hex('#6F7FD8'), lo: hex('#D46AB4'), alpha: 0.97 } },
-      { n: 2, w: [90, 140], h: [32, 46], y: [0.53, 0.63], speed: 1.3, pal: { hi: hex('#FFEAF8'), body: hex('#9184DC'), lo: hex('#E880C4'), alpha: 0.97 } },
-    ];
-    clouds = [];
-    const queue = [];
-    const across = Math.max(1, W / H / (16 / 9));
-    layers.forEach((L, li) => {
-      const count = Math.round(L.n * across);
-      for (let i = 0; i < count; i++) {
-        const w = Math.round((L.w[0] + r() * (L.w[1] - L.w[0])) * S);
-        const h = Math.round((L.h[0] + r() * (L.h[1] - L.h[0])) * S);
-        queue.push({
-          w, h, pal: L.pal, seed: 100 + li * 10 + i, layer: li, speed: L.speed * S * (0.8 + r() * 0.4),
-          x0: ((i + r() * 0.6) / count) * (W + w), y: Math.round(H * (L.y[0] + r() * (L.y[1] - L.y[0]))),
-        });
-      }
-    });
-    // Build one cloud per task so the first frame appears immediately; each fades in when ready.
+    cloudLayers = [];
     const gen = ++cloudGen;
+    let i = 0;
     const pump = () => {
-      if (gen !== cloudGen || !queue.length) return;
-      const q = queue.shift();
-      const sp = cloudSprite(q.w, q.h, q.pal, q.seed);
-      clouds.push({ ...q, ...sp, y: q.y - sp.oy, born: performance.now() });
+      if (gen !== cloudGen || i >= CLOUD_LAYERS.length) return;
+      cloudLayers.push(buildCloudLayer(CLOUD_LAYERS[i++]));
       setTimeout(pump, 0);
     };
     setTimeout(pump, 0);
   }
-  let cloudGen = 0;
 
-  // The person on the hill: sitting with knees up, facing left toward the comet, head tilted back.
-  // The bitmap is upscaled with bilinear sampling + threshold, which rounds off the stair-steps.
+  // ---------- ground: a grassy slope rising to the right, with someone sitting on it ----------
+  // In profile: sitting with a knee drawn up, arm resting on it, facing the comet.
   const PERSON = [
-    '......###....',
-    '.....#####...',
-    '.....#####...',
-    '......####...',
-    '.......##....',
-    '.......####..',
-    '......######.',
-    '..##########.',
-    '.###########.',
-    '.##.########.',
-    '.##..#######.',
-    '.##...######.',
-    '#############',
+    '..........###...',
+    '.........#####..',
+    '.........#####..',
+    '.........#####..',
+    '..........###...',
+    '.........####...',
+    '........######..',
+    '.......#######..',
+    '......########..',
+    '....##.#######..',
+    '...###..######..',
+    '..####...#####..',
+    '..###....######.',
+    '..###....######.',
+    '.####...#######.',
+    '################',
+    '################',
   ];
+
   function smoothBitmap(rows, k) {
     const sw = rows[0].length, sh = rows.length;
     const at = (x, y) => (x < 0 || y < 0 || x >= sw || y >= sh ? 0 : rows[y][x] === '#' ? 1 : 0);
@@ -311,8 +265,7 @@
       for (let X = 0; X < w; X++) {
         const sx = (X + 0.5) / k - 0.5, sy = (Y + 0.5) / k - 0.5;
         const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
-        const v = at(x0, y0) * (1 - fx) * (1 - fy) + at(x0 + 1, y0) * fx * (1 - fy) +
-          at(x0, y0 + 1) * (1 - fx) * fy + at(x0 + 1, y0 + 1) * fx * fy;
+        const v = at(x0, y0) * (1 - fx) * (1 - fy) + at(x0 + 1, y0) * fx * (1 - fy) + at(x0, y0 + 1) * (1 - fx) * fy + at(x0 + 1, y0 + 1) * fx * fy;
         row += v >= 0.5 ? '#' : '.';
       }
       out.push(row);
@@ -324,174 +277,148 @@
     groundLayer = makeCanvas(W, H);
     const g = groundLayer.getContext('2d');
     const r = rng(42);
-
-    // far ridge across the horizon, lit by the pink haze
-    const farGrad = g.createLinearGradient(0, horizonY - 10 * S, 0, H);
-    farGrad.addColorStop(0, css(hex('#4A3388'))); farGrad.addColorStop(0.15, css(hex('#2E2066'))); farGrad.addColorStop(1, css(hex('#1A1446')));
-    const ridge = (fn, style) => {
-      g.fillStyle = style;
-      g.beginPath(); g.moveTo(0, H);
-      for (let x = 0; x <= W; x += 2) g.lineTo(x, fn(x));
-      g.lineTo(W, H); g.closePath(); g.fill();
-    };
-    ridge((x) => horizonY + (fbm(x / (45 * S), 0.5, 21) - 0.5) * 22 * S + Math.sin(x / (30 * S)) * 2 * S, farGrad);
-    // nearer rolling band
-    const midGrad = g.createLinearGradient(0, H * 0.9, 0, H);
-    midGrad.addColorStop(0, css(hex('#191345'))); midGrad.addColorStop(1, css(hex('#0E0B2E')));
-    ridge((x) => H * 0.93 + (fbm(x / (35 * S), 3.5, 33) - 0.5) * 12 * S, midGrad);
-
-    // front hill, bottom-right
-    const hillCol = hex('#070920'), rimCol = hex('#3A2F86');
-    const peakX = W * 0.8;
-    const hillY = (x) => {
-      const k = (x - peakX) / Math.max(90 * S, W * 0.3);
-      return H * 0.7 + k * k * H * 0.22 + (fbm(x / (14 * S), 9.5, 44) - 0.5) * 5 * S;
-    };
-    hillTop = new Int16Array(W).fill(H);
-    for (let x = 0; x < W; x++) { const y = Math.round(hillY(x + 0.5)); if (y < H) hillTop[x] = y; }
-    g.beginPath(); g.moveTo(0, H);
-    for (let x = 0; x <= W; x += 1) g.lineTo(x, Math.min(H + 2, hillY(x)));
-    g.lineTo(W, H); g.closePath();
-    g.fillStyle = css(hillCol); g.fill();
-    // soft rim light along the crest
-    g.save(); g.clip();
-    g.beginPath();
-    for (let x = 0; x <= W; x += 1) g.lineTo(x, hillY(x));
-    g.strokeStyle = css(rimCol, 0.9); g.lineWidth = 1.6; g.stroke();
-    g.restore();
-
-    // the sitter, slightly left of the peak
-    const person = smoothBitmap(PERSON, S);
-    const PW = person[0].length;
-    const px = Math.round(peakX - 16 * S);
+    const hillY = (x) => H * (0.99 - 0.2 * Math.pow(x / W, 1.15)) + Math.sin(x / (9 * S)) * 0.8 * S +
+      (fbm(x / (12 * S), 4.5, 44, 3) - 0.5) * 4 * S;
+    hillTop = new Int16Array(W);
+    for (let x = 0; x < W; x++) hillTop[x] = Math.round(hillY(x));
+    for (let x = 0; x < W; x++) {
+      const top = hillTop[x];
+      g.fillStyle = css(mix(P.ground, P.rim, 0.25)); g.fillRect(x, top, 1, 1);
+      g.fillStyle = css(P.ground); g.fillRect(x, top + 1, 1, H - top);
+    }
+    // the person, sitting on the slope
+    const fig = smoothBitmap(PERSON, 1.3 * S);
+    const PW = fig[0].length, PH = fig.length;
+    const px = Math.round(W * 0.74 - PW / 2);
     let base = H;
     for (let x = px; x < px + PW; x++) base = Math.min(base, hillTop[x]);
-    const top = base - person.length + 1;
-    g.fillStyle = css(hillCol);
-    person.forEach((row, y) => {
-      for (let x = 0; x < row.length; x++) if (row[x] === '#') g.fillRect(px + x, top + y, 1, 1);
-    });
-    for (let x = px; x < px + PW; x++) g.fillRect(x, base, 1, Math.max(0, hillTop[x] - base + 1));
-    // rim light on the up-left facing edges (face, head, knees), from the sky glow
-    g.fillStyle = css(rimCol, 0.85);
-    person.forEach((row, y) => {
-      for (let x = 0; x < row.length; x++) {
-        if (row[x] !== '#' || y > person.length * 0.7) continue;
-        const up = y > 0 ? person[y - 1][x] : '.', left = x > 0 ? row[x - 1] : '.';
-        if (up === '.' && left === '.') g.fillRect(px + x, top + y, 1, 1);
+    const top = base - PH + Math.round(2 * S); // lower body sits in the grass
+    g.fillStyle = css(P.ground);
+    fig.forEach((row, y) => { for (let x = 0; x < PW; x++) if (row[x] === '#') g.fillRect(px + x, top + y, 1, 1); });
+    for (let x = px; x < px + PW; x++) g.fillRect(x, top + PH, 1, Math.max(0, hillTop[x] - top - PH + 2));
+    // faint sky-light along the hair and the shoulders
+    g.fillStyle = css(P.rim, 0.85);
+    fig.forEach((row, y) => {
+      for (let x = 0; x < PW; x++) {
+        if (row[x] !== '#' || y > PH * 0.6) continue;
+        const up = y > 0 ? fig[y - 1][x] : '.', left = x > 0 ? row[x - 1] : '.';
+        if (up === '.' || (left === '.' && x < PW / 2)) g.fillRect(px + x, top + y, 1, 1);
       }
     });
 
-    // grass blades along the hill (animated each frame, drawn as fine anti-aliased lines)
+    // tall grass along the slope: thin, curving blades in clumps; some catch the light
     blades = [];
-    for (let x = 0; x < W; x++) {
-      if (hillTop[x] >= H - 1) continue;
-      if (x >= px - 2 * S && x <= px + PW + 2 * S) continue; // keep the silhouette clean
-      if (r() < 0.45) continue;
-      blades.push({ x: x + 0.5, y: hillTop[x] + 1, h: (1.5 + r() * r() * 5.5) * S, phase: r() * 6.28, lean: (r() - 0.5) * 1.5 * S });
+    for (let x = -6; x < W + 6; x++) {
+      const hx = clamp(x, 0, W - 1);
+      const near = clamp(x / W, 0, 1); // the slope comes closer on the right
+      const clump = fbm(x / (6 * S), 1.5, 61, 3); // smooth variation in height along the hill
+      const count = r() < 0.8 ? 1 : 0;
+      for (let k = 0; k < count; k++) {
+        let h = (1.5 + clump * clump * (5 + near * 12) + r() * r() * 6) * S;
+        if (x > px - 2 && x < px + PW + 2) h = Math.min(Math.max(h, 2 * S), 4 * S); // grass in front of the sitter
+        blades.push({
+          x, y: hillTop[hx] + 1 + Math.floor(r() * 2 * S), h,
+          bend: (0.15 + r() * 0.3) * h * (r() < 0.8 ? 1 : -1), phase: r() * 6.28, lit: r() < 0.14, litAt: 0.5 + r() * 0.5,
+        });
+      }
+    }
+    // tall foreground grass at the bottom-right
+    for (let k = 0; k < Math.round(W * 0.1); k++) {
+      const x = Math.round(W * (0.6 + r() * 0.42));
+      const h = (10 + r() * 20) * S;
+      blades.push({ x, y: H + 2, h, bend: (0.1 + r() * 0.35) * h * (r() < 0.75 ? 1 : -1), phase: r() * 6.28, lit: r() < 0.18, litAt: 0.5 + r() * 0.5 });
     }
   }
 
   function buildSprites() {
-    bloom = glowSprite(64, [[0, 'rgba(210,250,255,0.95)'], [0.1, css(C.cyan, 0.6)], [0.32, css(C.teal, 0.2)], [0.6, css(C.violet, 0.08)], [1, 'rgba(0,0,0,0)']]);
-    starGlow = glowSprite(32, [[0, 'rgba(255,255,255,0.9)'], [0.15, css(C.lav, 0.5)], [0.45, css(C.cyan, 0.12)], [1, 'rgba(0,0,0,0)']]);
-    coreGlow = glowSprite(16, [[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(225,250,255,0.9)'], [1, 'rgba(95,227,240,0)']]);
+    bloom = glowSprite(64, [[0, 'rgba(235,252,255,1)'], [0.1, 'rgba(150,240,255,0.7)'], [0.3, css(P.cyan, 0.22)], [0.6, css(P.violet, 0.08)], [1, 'rgba(0,0,0,0)']]);
+    starGlow = glowSprite(16, [[0, 'rgba(255,255,255,1)'], [0.3, css(P.lav, 0.45)], [1, 'rgba(0,0,0,0)']]);
   }
 
   // ---------- comet ----------
-  const ION = [[0, C.lav], [0.05, C.cyan], [0.45, C.teal], [1, C.violet]];
-  const DUST = [[0, C.cyan], [0.18, C.teal], [0.45, C.pink], [0.78, C.violet], [1, C.indigo]];
   const LUT_N = 128;
   const makeLUT = (stops) => {
     const lut = new Float32Array(LUT_N * 3);
     for (let i = 0; i < LUT_N; i++) lut.set(gradient(stops, i / (LUT_N - 1)), i * 3);
     return lut;
   };
-  const PRISM = [[0, C.pink], [0.2, C.magenta], [0.38, hex('#7A5BEF')], [0.52, hex('#4F7DF5')], [0.66, C.cyan], [0.8, hex('#4FE0A8')], [1, C.teal]];
-  const ionLUT = makeLUT(ION), dustLUT = makeLUT(DUST), prismLUT = makeLUT(PRISM);
-  // lookup tables keep the per-pixel tail shader cheap
+  // across the tail like a prism: pink edge, white core, cyan-green, blue, violet
+  const PRISM = makeLUT([
+    [0, hex('#F28AD0')], [0.16, hex('#FF7FC8')], [0.32, hex('#F6E6FF')], [0.44, hex('#FFFFFF')],
+    [0.56, hex('#7FF2F0')], [0.68, hex('#4FE6A8')], [0.82, hex('#4F7DF5')], [1, hex('#7A5BEF')],
+  ]);
   const GAUSS_N = 512, GAUSS_MAX = 2.4, GAUSS_K = GAUSS_N / GAUSS_MAX;
   const gaussLUT = new Float32Array(GAUSS_N + 1).map((_, i) => Math.exp(-((i / GAUSS_K) ** 2)));
+  const bandLUT = new Float32Array(GAUSS_N + 1).map((_, i) => Math.exp(-((i / GAUSS_K) ** 4)));
   const FADE_N = 256;
-  const ionFade = new Float32Array(FADE_N + 1).map((_, i) => Math.pow(1 - i / FADE_N, 1.25));
-  const dustFade = new Float32Array(FADE_N + 1).map((_, i) => Math.pow(1 - i / FADE_N, 1.1));
+  const fadeLUT = new Float32Array(FADE_N + 1).map((_, i) => Math.pow(1 - i / FADE_N, 0.7));
+  const curveLUT = new Float32Array(FADE_N + 1).map((_, i) => Math.pow(i / FADE_N, 1.8));
   const SIN_N = 1024, SIN_K = SIN_N / (Math.PI * 2);
   const sinLUT = new Float32Array(SIN_N).map((_, i) => Math.sin(i / SIN_K));
-  const curveLUT = new Float32Array(FADE_N + 1).map((_, i) => Math.pow(i / FADE_N, 1.7));
   const fsin = (a) => sinLUT[((a * SIN_K) | 0) & (SIN_N - 1)];
 
   const comet = { x: 0, y: 0, dx: 0, dy: 0, L: 120 };
   function cometAt(time) {
-    const L = Math.max(130 * S, W * 0.55);
-    let dx = -1, dy = 0.22;
+    const L = Math.max(150 * S, W * 0.8); // long sweeping tail
+    let dx = -1, dy = 0.3;
     const m = Math.hypot(dx, dy); dx /= m; dy /= m;
-    const sx = W + 14 * S, sy = H * 0.01;
-    const ex = -14 * S - L * Math.abs(dx); // far enough that the tail has gone too
+    const sx = W + 6 * S, sy = H * 0.05;
+    const ex = -10 * S - L * Math.abs(dx) * 0.9;
     const D = (sx - ex) / Math.abs(dx);
     const u = (((time / COMET_PERIOD) % 1) + 1) % 1;
     comet.x = sx + dx * D * u; comet.y = sy + dy * D * u;
     comet.dx = dx; comet.dy = dy; comet.L = L;
   }
 
-  // The tail is shaded per pixel on a 1/R-resolution buffer, then drawn with smoothing for a soft glow.
-  const R = 3;
   function drawTail(time) {
     const { x: hx, y: hy, dx, dy, L } = comet;
-    const nx = -dy, ny = dx;
-    const curve = L * 0.14, Ld = L * 0.85;
+    const nx = -dy, ny = dx; // perpendicular, pointing up-left
+    const curve = -L * 0.16; // the tail arcs upward toward the top-right
     const tx = hx - dx * L, ty = hy - dy * L;
-    const pad = 14 * S;
-    const bx = Math.max(0, Math.floor((Math.min(hx, tx, tx + nx * curve) - pad) / R));
-    const by = Math.max(0, Math.floor((Math.min(hy, ty, ty + ny * curve) - pad) / R));
-    const ex = Math.min(TW, Math.ceil((Math.max(hx, tx) + pad) / R));
-    const ey = Math.min(TH, Math.ceil((Math.max(hy, ty) + pad) / R));
+    const pad = 34 * S;
+    const bx = Math.max(0, Math.floor(Math.min(hx, tx) - pad));
+    const by = Math.max(0, Math.floor(Math.min(hy, ty + ny * curve, ty) - pad));
+    const ex = Math.min(W, Math.ceil(Math.max(hx, tx) + pad));
+    const ey = Math.min(H, Math.ceil(Math.max(hy, ty) + pad));
     if (ex <= bx || ey <= by) return;
-
     const data = tailImg.data;
-    const shift = Math.sin(time * 0.35) * 0.07; // slow colour drift along the tail
     const invS = 1 / S;
     for (let py = by; py < ey; py++) {
-      const ry = py * R + R / 2 - hy;
-      let i = (py * TW + bx) * 4;
+      const ry = py + 0.5 - hy;
+      let i = (py * W + bx) * 4;
       for (let px = bx; px < ex; px++, i += 4) {
-        const rx = px * R + R / 2 - hx;
+        const rx = px + 0.5 - hx;
         const along = -(rx * dx + ry * dy);
         let r = 0, g = 0, b = 0;
-        if (along > -8 * S && along < L) {
-          const across = rx * nx + ry * ny;
+        if (along > -6 * S && along < L) {
           const t = Math.max(0, along) / L;
-          const front = along < 0 ? Math.exp(-((along * invS / 3) ** 2)) : 1;
-          // ion tail: straight, fine streamers, cyan -> teal
           const ti = (t * FADE_N) | 0;
-          const wi = (1.4 + t * 7) * S;
-          const q = across < 0 ? -across / wi : across / wi;
-          if (q < GAUSS_MAX) {
-            const stri = 0.6 + 0.4 * fsin(across * invS * 1.6 + along * invS * 0.03 - time * 0.6);
-            const ai = gaussLUT[(q * GAUSS_K) | 0] * ionFade[ti] * front * (0.55 + 0.45 * stri) * 1.1;
-            let k = ((t + shift) * (LUT_N - 1) + 0.5) | 0;
+          const across = rx * nx + ry * ny - curveLUT[ti] * curve;
+          const front = along < 0 ? Math.exp(-((along * invS / 2.5) ** 2)) : 1;
+          // the wide prismatic dust tail
+          const wd = (3 + t * 40) * S;
+          const dd = across / wd, p = dd < 0 ? -dd : dd;
+          if (p < GAUSS_MAX) {
+            const band = 0.75 + 0.25 * fsin(dd * 9 + along * invS * 0.015 - time * 0.7);
+            const a = bandLUT[(p * GAUSS_K) | 0] * fadeLUT[ti] * front * band * 0.95;
+            let k = ((-dd / (2 * GAUSS_MAX) + 0.5) * (LUT_N - 1) + 0.5) | 0;
             k = (k < 0 ? 0 : k > LUT_N - 1 ? LUT_N - 1 : k) * 3;
-            r += ionLUT[k] * ai; g += ionLUT[k + 1] * ai; b += ionLUT[k + 2] * ai;
+            r += PRISM[k] * a; g += PRISM[k + 1] * a; b += PRISM[k + 2] * a;
           }
-          // dust tail: broad, curving, teal -> pink -> violet
-          if (along < Ld) {
-            const td = Math.max(0, along) / Ld;
-            const off = curveLUT[(td * FADE_N) | 0] * curve;
-            const wd = (3 + td * 30) * S;
-            const dd = (across - off) / wd;
-            const p = dd < 0 ? -dd : dd;
-            if (p < GAUSS_MAX) {
-              const ad = gaussLUT[(p * GAUSS_K) | 0] * dustFade[(td * FADE_N) | 0] * front * 0.85 *
-                (0.8 + 0.2 * fsin(dd * 5 + along * invS * 0.02 - time * 0.8)); // prismatic banding
-              // colour runs across the tail like a prism, and fades to violet along it
-              let k = ((dd / (2 * GAUSS_MAX) + 0.5 + shift) * (LUT_N - 1) + 0.5) | 0;
-              k = (k < 0 ? 0 : k > LUT_N - 1 ? LUT_N - 1 : k) * 3;
-              let k2 = ((td - shift) * (LUT_N - 1) + 0.5) | 0;
-              k2 = (k2 < 0 ? 0 : k2 > LUT_N - 1 ? LUT_N - 1 : k2) * 3;
-              const m = td * 0.6, pm = 1 - m;
-              r += (prismLUT[k] * pm + dustLUT[k2] * m) * ad;
-              g += (prismLUT[k + 1] * pm + dustLUT[k2 + 1] * m) * ad;
-              b += (prismLUT[k + 2] * pm + dustLUT[k2 + 2] * m) * ad;
+          // a second, fainter pink-violet stream running alongside
+          if (t > 0.08) {
+            const w2 = (2 + t * 22) * S;
+            const d2 = (across - wd * 1.55) / w2, p2 = d2 < 0 ? -d2 : d2;
+            if (p2 < GAUSS_MAX) {
+              const a = gaussLUT[(p2 * GAUSS_K) | 0] * fadeLUT[ti] * smooth(0.08, 0.3, t) * 0.55;
+              r += 214 * a; g += 120 * a; b += 230 * a;
             }
+          }
+          // a bright, thin core streak
+          const q = (across < 0 ? -across : across) / ((0.7 + t * 2.5) * S);
+          if (q < GAUSS_MAX) {
+            const a = gaussLUT[(q * GAUSS_K) | 0] * fadeLUT[ti] * fadeLUT[ti] * front * 0.7;
+            r += 210 * a; g += 248 * a; b += 255 * a;
           }
         }
         data[i] = r; data[i + 1] = g; data[i + 2] = b;
@@ -500,161 +427,166 @@
     }
     tailCtx.putImageData(tailImg, 0, 0, bx, by, ex - bx, ey - by);
     ctx.globalCompositeOperation = 'lighter';
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(tailCanvas, bx, by, ex - bx, ey - by, bx * R, by * R, (ex - bx) * R, (ey - by) * R);
-    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tailCanvas, bx, by, ex - bx, ey - by, bx, by, ex - bx, ey - by);
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  // sparkles shed by the comet head
-  const PARTICLES = 120;
+  const PARTICLES = 60;
   const parts = Array.from({ length: PARTICLES }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, c: 0 }));
-  const PART_STYLES = [css(C.cyan), css(C.pink), css(C.lav), css(C.teal)];
+  const PART_STYLES = [css(P.cyan), css(P.pink), css(P.lav), 'rgba(255,255,255,1)'];
   let partCursor = 0;
 
   function drawHead(time, dt) {
     const { x, y, dx, dy } = comet;
-    const pulse = 0.88 + 0.12 * Math.sin(time * 3.1);
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
-    ctx.globalAlpha = 0.9 * pulse;
-    const s = (46 + Math.sin(time * 2.3) * 3) * S;
+    const pulse = 0.9 + 0.1 * Math.sin(time * 2.7);
+    ctx.globalAlpha = pulse;
+    const s = 34 * S;
     ctx.drawImage(bloom, x - s / 2, y - s / 2, s, s);
-    ctx.globalAlpha = 0.35;
-    ctx.drawImage(bloom, x - 45 * S, y - 45 * S, 90 * S, 90 * S);
-    ctx.globalAlpha = 1;
-    const cs = 7 * S;
-    ctx.drawImage(coreGlow, x - cs / 2, y - cs / 2, cs, cs);
-
-    // sparkles
-    const spawn = reduced ? 0.5 : 2;
+    ctx.globalAlpha = 0.4 * pulse;
+    ctx.drawImage(bloom, x - 40 * S, y - 40 * S, 80 * S, 80 * S);
+    ctx.imageSmoothingEnabled = false;
+    const spawn = reduced ? 0.3 : 0.9;
     for (let n = Math.floor(spawn + Math.random()); n > 0; n--) {
       const p = parts[partCursor = (partCursor + 1) % PARTICLES];
-      const sp = (6 + Math.random() * 14) * S, jitter = (Math.random() - 0.5) * 0.9;
+      const sp = (4 + Math.random() * 9) * S, jitter = (Math.random() - 0.5) * 1.2;
       p.x = x; p.y = y;
       p.vx = (-dx - dy * jitter) * sp; p.vy = (-dy + dx * jitter) * sp;
       p.max = p.life = 0.8 + Math.random() * 1.6;
       p.c = (Math.random() * PART_STYLES.length) | 0;
     }
-    ctx.imageSmoothingEnabled = false;
     for (const p of parts) {
       if (p.life <= 0) continue;
       p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
-      ctx.globalAlpha = clamp(p.life / p.max, 0, 1) * 0.75;
+      ctx.globalAlpha = clamp(p.life / p.max, 0, 1) * 0.8;
       ctx.fillStyle = PART_STYLES[p.c];
       ctx.fillRect(Math.floor(p.x), Math.floor(p.y), 1, 1);
     }
     ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.floor(x) - 1, Math.floor(y), 3, 1);
+    ctx.fillRect(Math.floor(x), Math.floor(y) - 1, 1, 3);
     ctx.globalCompositeOperation = 'source-over';
   }
 
   // ---------- shooting stars ----------
   const shooters = Array.from({ length: 3 }, () => ({ life: 0 }));
-  let nextShooter = 2.5;
+  let nextShooter = 2;
   function updateShooters(dt) {
     nextShooter -= dt;
     if (nextShooter <= 0) {
-      nextShooter = reduced ? 12 + Math.random() * 16 : 2 + Math.random() * 4.5;
+      nextShooter = reduced ? 12 + Math.random() * 16 : 2.5 + Math.random() * 5;
       const s = shooters.find((q) => q.life <= 0);
       if (s) {
-        const left = Math.random() < 0.7; // mostly fall toward the left, like the comet
-        s.x = W * (0.25 + Math.random() * 0.7); s.y = H * (0.03 + Math.random() * 0.35);
-        const sp = (140 + Math.random() * 80) * S;
-        const a = (left ? Math.PI - 0.45 : 0.45) + (Math.random() - 0.5) * 0.3;
+        s.x = W * (0.3 + Math.random() * 0.7); s.y = H * (0.02 + Math.random() * 0.3);
+        const sp = (110 + Math.random() * 60) * S;
+        const a = Math.PI - 0.5 + (Math.random() - 0.5) * 0.3; // down-left, like the comet
         s.vx = Math.cos(a) * sp; s.vy = Math.sin(a) * sp;
-        s.max = s.life = 0.45 + Math.random() * 0.35;
+        s.max = s.life = 0.5 + Math.random() * 0.4;
       }
     }
     for (const s of shooters) if (s.life > 0) { s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; }
   }
   function drawShooters() {
     ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
     for (const s of shooters) {
       if (s.life <= 0) continue;
       const k = s.life / s.max, fade = Math.min(1, k * 3) * Math.min(1, (1 - k) * 6);
-      const m = Math.hypot(s.vx, s.vy), len = 26 * S;
-      const tx = s.x - (s.vx / m) * len, ty = s.y - (s.vy / m) * len;
-      const grd = ctx.createLinearGradient(tx, ty, s.x, s.y);
-      grd.addColorStop(0, 'rgba(242,138,208,0)');
-      grd.addColorStop(0.6, css(C.cyan, 0.6));
-      grd.addColorStop(1, 'rgba(255,255,255,1)');
-      ctx.globalAlpha = fade;
-      ctx.strokeStyle = grd;
-      ctx.lineWidth = Math.max(1, S * 0.6);
-      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(s.x, s.y); ctx.stroke();
+      const m = Math.hypot(s.vx, s.vy), ux = s.vx / m, uy = s.vy / m;
+      const len = Math.round(12 * S);
+      for (let i = 0; i < len; i++) {
+        ctx.globalAlpha = fade * (1 - i / len) * 0.95;
+        ctx.fillStyle = i < 2 ? '#ffffff' : i < len / 2 ? PART_STYLES[0] : PART_STYLES[1];
+        ctx.fillRect(Math.floor(s.x - ux * i), Math.floor(s.y - uy * i), 1, 1);
+      }
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
 
   // ---------- per-frame drawing ----------
+  const STAR_STYLES = [css(P.lav), css(P.cyan), css(P.pink)];
   function drawStars(time) {
-    let style = -1;
     for (const s of stars) {
-      if (s.bright) continue;
-      const a = s.base * (0.55 + 0.45 * Math.sin(time * s.speed + s.phase));
-      if (s.tint !== style) { style = s.tint; ctx.fillStyle = stars.tintStyles[style]; }
-      ctx.globalAlpha = a;
+      const tw = 0.5 + 0.5 * Math.sin(time * s.speed + s.phase);
+      ctx.fillStyle = STAR_STYLES[s.tint];
+      ctx.globalAlpha = s.base * tw;
       ctx.fillRect(s.x, s.y, 1, 1);
     }
-    // bright stars: a soft glow with faint diffraction spikes
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
     for (const s of stars) {
       if (!s.bright) continue;
-      const tw = 0.6 + 0.4 * Math.sin(time * s.speed + s.phase);
-      const sz = s.size * (0.85 + tw * 0.3);
-      ctx.globalAlpha = s.base * tw;
-      ctx.drawImage(starGlow, s.x + 0.5 - sz / 2, s.y + 0.5 - sz / 2, sz, sz);
-      ctx.globalAlpha = s.base * tw * 0.35;
-      ctx.fillStyle = PART_STYLES[2];
-      ctx.fillRect(s.x - 2 * S, s.y, 4 * S + 1, 1);
-      ctx.fillRect(s.x, s.y - 2 * S, 1, 4 * S + 1);
+      const tw = 0.55 + 0.45 * Math.sin(time * s.speed + s.phase);
+      ctx.globalAlpha = s.base * tw * 0.8;
+      ctx.drawImage(starGlow, s.x - 2.5, s.y - 2.5, 6, 6);
     }
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  function drawClouds(time, layer) {
-    ctx.imageSmoothingEnabled = true;
-    for (const c of clouds) {
-      if (c.layer !== layer) continue;
-      const span = W + c.w;
-      const x = Math.floor((((c.x0 - time * c.speed) % span) + span) % span) - c.w;
-      const fade = Math.min(1, (performance.now() - c.born) / 800);
+  function drawClouds(time) {
+    const now = performance.now();
+    for (const L of cloudLayers) {
+      const fade = Math.min(1, (now - L.born) / 900);
+      const off = Math.floor((((time * L.speed) % W) + W) % W);
       ctx.globalAlpha = fade;
-      ctx.drawImage(c.base, x, c.y, c.w, c.h);
-      ctx.globalAlpha = 1;
-      // brighten as the comet passes near
-      const d = Math.hypot(x + c.w / 2 - comet.x, c.y + c.h / 2 - comet.y);
-      const glow = Math.pow(clamp(1 - d / (55 * S + c.w * 0.6), 0, 1), 1.6);
-      if (glow > 0.02) {
+      ctx.drawImage(L.base, -off, L.y0);
+      ctx.drawImage(L.base, W - off, L.y0);
+      // the comet lights the cloud tops near it
+      const R = 70 * S;
+      const cy = comet.y - L.y0;
+      if (comet.x > -R && comet.x < W + R && cy < L.h + R) {
+        litCtx.globalCompositeOperation = 'copy';
+        litCtx.drawImage(L.lit, -off, 0);
+        litCtx.globalCompositeOperation = 'source-over';
+        litCtx.drawImage(L.lit, W - off, 0);
+        litCtx.globalCompositeOperation = 'destination-in';
+        const grd = litCtx.createRadialGradient(comet.x, cy, 0, comet.x, cy, R);
+        grd.addColorStop(0, 'rgba(0,0,0,0.9)');
+        grd.addColorStop(1, 'rgba(0,0,0,0)');
+        litCtx.fillStyle = grd;
+        litCtx.fillRect(0, 0, W, L.h);
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = glow * 0.7 * fade;
-        ctx.drawImage(c.lit, x, c.y, c.w, c.h);
-        ctx.globalAlpha = 1;
+        ctx.drawImage(litCanvas, 0, 0, W, L.h, 0, L.y0, W, L.h);
         ctx.globalCompositeOperation = 'source-over';
       }
     }
+    ctx.globalAlpha = 1;
   }
 
-  const BLADE_STYLE = css(hex('#070920'));
-  function drawGrass(time) {
-    ctx.strokeStyle = BLADE_STYLE;
-    ctx.lineWidth = 1;
-    ctx.lineCap = 'butt';
-    ctx.beginPath();
+  // grass is redrawn every other frame into its own layer
+  const GRASS = css(P.ground), GRASS_TIP = css(hex('#C9C2FF'));
+  function paintGrass(time) {
+    grassCtx.clearRect(0, 0, W, H);
+    grassCtx.fillStyle = GRASS;
     for (const b of blades) {
-      const sway = Math.sin(time * 1.4 + b.x * 0.11 / S + b.phase * 0.3) * 1.2 * S * (b.h / (5 * S)) + b.lean;
-      ctx.moveTo(b.x, b.y);
-      ctx.quadraticCurveTo(b.x, b.y - b.h * 0.6, b.x + sway, b.y - b.h);
+      const sway = Math.sin(time * 1.2 + b.x * 0.08 + b.phase) * 0.1 * b.h;
+      const n = Math.max(1, Math.round(b.h));
+      let lastX = b.x;
+      for (let j = 0; j <= n; j++) {
+        const t = j / n;
+        const x = Math.round(b.x + (b.bend + sway) * t * t);
+        const y = b.y - j;
+        grassCtx.fillRect(Math.min(x, lastX), y, Math.abs(x - lastX) + 1, 1); // keep the blade connected
+        lastX = x;
+      }
     }
-    ctx.stroke();
+    grassCtx.fillStyle = GRASS_TIP;
+    for (const b of blades) {
+      if (!b.lit) continue;
+      const sway = Math.sin(time * 1.2 + b.x * 0.08 + b.phase) * 0.1 * b.h;
+      const t = b.litAt, j = Math.round(b.h * t);
+      grassCtx.globalAlpha = 0.45 + 0.4 * Math.sin(time * 1.7 + b.phase);
+      grassCtx.fillRect(Math.round(b.x + (b.bend + sway) * t * t), b.y - j, 1, 1);
+    }
+    grassCtx.globalAlpha = 1;
   }
 
-  let simTime = params.has('t') ? parseFloat(params.get('t')) || 0 : COMET_PERIOD * 0.26;
+  let simTime = params.has('t') ? parseFloat(params.get('t')) || 0 : COMET_PERIOD * 0.22;
+  let frameNo = 0;
 
   function render() {
     const t = simTime;
@@ -663,18 +595,16 @@
     ctx.drawImage(skyLayer, 0, 0);
     drawStars(t);
     drawShooters();
-    drawClouds(t, 0);
     drawTail(t);
-    drawClouds(t, 1);
     drawHead(t, currentDt);
-    drawClouds(t, 2);
+    drawClouds(t);
     ctx.drawImage(groundLayer, 0, 0);
-    drawGrass(t);
+    if (frameNo++ % 2 === 0) paintGrass(t);
+    ctx.drawImage(grassLayer, 0, 0);
   }
 
   // ---------- loop: capped fps, paused while hidden ----------
   let raf = 0, last = 0, currentDt = 0;
-  // 20 fps is plenty for a slow-moving sky and keeps CPU/GPU use low
   const interval = () => 1000 / (reduced ? 12 : 20);
   const timeScale = () => (reduced ? 0.35 : 1);
 
@@ -690,30 +620,32 @@
     updateShooters(currentDt);
     render();
   }
-
   function start() { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } }
   function stop() { cancelAnimationFrame(raf); raf = 0; }
 
   function setup() {
-    H = clamp(Math.round(innerHeight / 2.5), 240, 480);
+    // one canvas pixel = one dot cell; keep cell * devicePixelRatio a whole number so dots stay crisp
+    const dpr = window.devicePixelRatio || 1;
+    const cellDev = clamp(Math.round((innerHeight * dpr) / 195), 3, 14);
+    cell = cellDev / dpr;
+    W = Math.ceil(innerWidth / cell); H = Math.ceil(innerHeight / cell);
     S = H / 180;
-    W = clamp(Math.round((H * innerWidth) / Math.max(1, innerHeight)), Math.round(H * 1.1), Math.round(H * 4.2));
     canvas.width = W; canvas.height = H;
-    horizonY = Math.round(H * 0.84);
-    buildSky(); buildStars(); buildClouds(); buildGround(); buildSprites();
-    TW = Math.ceil(W / R); TH = Math.ceil(H / R);
-    tailCanvas = makeCanvas(TW, TH);
-    tailCtx = tailCanvas.getContext('2d');
-    tailImg = tailCtx.createImageData(TW, TH);
-    currentDt = 0;
+    canvas.style.width = `${W * cell}px`; canvas.style.height = `${H * cell}px`;
+    crt.style.setProperty('--cell', `${cell}px`);
+    crt.style.width = `${W * cell}px`; crt.style.height = `${H * cell}px`;
+    buildSky(); buildStars(); buildGround(); buildSprites();
+    tailCanvas = makeCanvas(W, H); tailCtx = tailCanvas.getContext('2d'); tailImg = tailCtx.createImageData(W, H);
+    litCanvas = makeCanvas(W, H); litCtx = litCanvas.getContext('2d');
+    grassLayer = makeCanvas(W, H); grassCtx = grassLayer.getContext('2d');
+    buildClouds();
+    currentDt = 0; frameNo = 0;
+    paintGrass(simTime);
     render();
   }
 
   let resizeTimer = 0;
-  addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(setup, 150);
-  });
+  addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(setup, 150); });
   document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()));
   motionQuery.addEventListener('change', (e) => { reduced = e.matches; });
 
