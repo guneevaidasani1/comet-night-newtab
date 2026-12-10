@@ -87,7 +87,7 @@
     cyan: hex('#5FE3F0'), teal: hex('#3FC9B0'), pink: hex('#F28AD0'), lav: hex('#E6E0FF'), violet: hex('#5B3FA8'),
     wisp: hex('#8E9CF2'), ground: hex('#05081E'), rim: hex('#2D3596'),
   };
-  const SKY = [[0, P.top], [0.15, P.deep], [0.36, P.blue], [0.55, P.electric], [0.7, P.violetBlue], [0.8, P.orchid], [0.9, P.magenta], [1, P.blush]];
+  const SKY = [[0, P.top], [0.14, P.deep], [0.3, P.blue], [0.42, P.electric], [0.52, hex('#5B3FA8')], [0.62, hex('#C9579E')], [0.72, hex('#EE7FB8')], [0.82, hex('#F28AD0')], [1, hex('#F7A0CF')]];
 
   // ---------- world state ----------
   let skyLayer, groundLayer, grassLayer, grassCtx, tailCanvas, tailCtx, tailImg, litCanvas, litCtx;
@@ -150,11 +150,11 @@
   // Pixel-art cumulus: a flat base, stacked round puffs, four flat tones with dithered steps.
   const CLOUD_LAYERS = [
     { // far, flatter clouds low over the horizon, lit pink from below
-      count: 6, yMin: 0.8, yMax: 0.9, wMin: 0.08, wMax: 0.15, tall: 0.26, seed: 11, speed: 0.35,
+      count: 4, yMin: 0.8, yMax: 0.9, wMin: 0.07, wMax: 0.12, tall: 0.26, seed: 11, speed: 0.35,
       tones: ['#6A4EBC', '#B07CDA', '#F0B2E2', '#FFE8F7'], under: '#FF9ED6',
     },
     { // main clouds: white-lavender tops, electric-blue bodies, pink undersides
-      count: 4, yMin: 0.6, yMax: 0.76, wMin: 0.13, wMax: 0.22, tall: 0.38, seed: 23, speed: 0.8,
+      count: 3, yMin: 0.58, yMax: 0.72, wMin: 0.12, wMax: 0.19, tall: 0.38, seed: 23, speed: 0.8,
       tones: ['#3440B6', '#6A7FE6', '#B6C0FA', '#F6F5FF'], under: '#E58CCB',
     },
   ];
