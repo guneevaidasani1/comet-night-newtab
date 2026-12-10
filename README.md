@@ -30,7 +30,7 @@ Click **+ Add** to add a website. Hover over a tile and click **⋯** to rename 
 
 ## Install (2 minutes, no coding needed)
 
-1. Go to the [**Releases page**](../../releases/latest) and download **`newtab.zip`** and **`theme.zip`**. Unzip them. You'll get a `newtab` folder and a `theme` folder.
+1. Go to the [**Releases page**](https://github.com/guneevaidasani1/comet-night-newtab/releases/latest) and download **`newtab.zip`** and **`theme.zip`**. Unzip them. You'll get a `newtab` folder and a `theme` folder.
 2. Open **`brave://extensions`** (in Brave) or **`chrome://extensions`** (in Chrome). Type it into the address bar and press Enter.
 3. Turn on **Developer mode** with the switch in the top-right corner.
 4. Click **Load unpacked** and choose the **`newtab`** folder. Then click **Load unpacked** again and choose the **`theme`** folder.
