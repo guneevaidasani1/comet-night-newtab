@@ -96,12 +96,14 @@ function themeFrame(dim) {
   const W = 800, H = 60; // -> 1600 x 120
   const im = new Img(W, H);
   const r = rng(7);
-  const base = mix(P.navy, [0, 0, 0], dim);
+  // same colours as the top of the new tab's sky, so the tab strip runs straight into the page
+  const SKY_TOP = [4, 8, 34], SKY_DEEP = [10, 20, 82];
+  const base = mix(SKY_TOP, [0, 0, 0], dim);
   im.fill(base);
-  // very faint vertical gradient toward indigo at the bottom (dithered)
+  // very faint vertical gradient toward deeper blue at the bottom (dithered)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const t = (y / H) * 0.22 + BAYER[(y & 3) * 4 + (x & 3)] * 0.06;
-    im.blend(x, y, mix(P.indigo, [0, 0, 0], dim), Math.max(0, t));
+    im.blend(x, y, mix(SKY_DEEP, [0, 0, 0], dim), Math.max(0, t));
   }
   // starfield
   for (let i = 0; i < 260; i++) {

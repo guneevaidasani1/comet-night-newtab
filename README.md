@@ -1,11 +1,11 @@
 # Comet Night: New Tab + Theme
 
-A cozy, animated **anime-style night sky** for your new tab page, plus a matching browser theme.
+A cozy, animated **comet night sky on a retro dot-matrix screen** for your new tab page, plus a matching browser theme.
 Works in **Brave** and **Google Chrome** (and other Chromium browsers).
 
 ![Comet Night new tab, animated](docs/preview.gif)
 
-A big comet glides slowly across a starry sky with a faint Milky Way. Its wide prismatic tail shifts through cyan, blue, pink and violet. Shooting stars streak past, and big billowing clouds with pink undersides drift by and light up as the comet passes. On a dark hilltop, someone sits and watches it all.
+A comet with a rainbow tail of separate pink, white, cyan, green, blue and violet strands glides slowly across an electric-blue sky full of stars and soft violet haze. Lower down, the sky turns a warm coral-pink, where little pixel clouds drift past layered purple hills. Shooting stars streak by. On a dark hilltop, someone sits and watches it all.
 
 Everything is drawn live in code. There are no image files and nothing is downloaded from the internet.
 
@@ -42,8 +42,8 @@ Click **+ Add** to add a website. Hover over a tile and click **⋯** to rename 
 
 ## Nice details
 
-- **Hand-painted look, all code:** the sky is drawn at about 40% of your screen's resolution and scaled up, which keeps a soft, slightly retro texture. Faint CRT scanlines add to it.
-- **Light on your computer:** the animation runs at 20 frames per second and stops completely when the tab isn't visible. The scene's own memory is only a few MB, and the clouds are built in small steps so a new tab opens instantly.
+- **Dot-matrix screen:** the whole scene is drawn as a grid of small glowing dots, like an old LED screen. The dot size is matched to your display scaling, so the dots stay crisp at 100%, 125% and 150%. The clock uses a blocky pixel font to match.
+- **Light on your computer:** the animation runs at 20 frames per second and stops completely when the tab isn't visible. The scene's own memory is only a few MB.
 - **Reduced motion:** if your system has "reduce motion" turned on, everything moves at a slower, calmer pace.
 - **Private:** the page makes no network requests and has no analytics. Shortcuts and settings are stored only in your browser (`chrome.storage.local`). The search bar sends your search to Brave Search only when you press Enter.
 
@@ -53,6 +53,7 @@ Click **+ Add** to add a website. Hover over a tile and click **⋯** to rename 
 newtab/                 Manifest V3 new tab override
   index.html            markup only (no inline scripts, MV3 CSP-friendly)
   scene.js              the procedural sky renderer (canvas)
+  pixelfont.js          tiny pixel font for the clock and date
   ui.js                 clock, search, shortcuts, hide toggle, storage
 theme/                  static Chrome theme (manifest "theme" key)
 scripts/
@@ -66,7 +67,7 @@ node scripts/generate-assets.mjs   # regenerate the PNGs (Node 18+)
 python scripts/package.py          # build the release zips into dist/
 ```
 
-To preview a specific moment of the comet's 48-second loop, open the page with `?t=<seconds>`, for example `chrome-extension://<id>/index.html?t=20`.
+To preview a specific moment of the comet's 80-second loop, open the page with `?t=<seconds>`, for example `chrome-extension://<id>/index.html?t=20`.
 
 ### Palette
 
