@@ -147,72 +147,72 @@
   }
 
   // ---------- clouds: soft, painterly noise masses that tile horizontally and drift ----------
-  // Each bank is a row of cumulus towers: flat bases, billowy noisy tops, gaps between clusters.
+  // Pixel-art cumulus: a flat base, stacked round puffs, four flat tones with dithered steps.
   const CLOUD_LAYERS = [
-    { // far bank near the horizon: lower, hazier, pink-lit
-      base: 0.9, tower: 0.2, seed: 11, speed: 0.35, alpha: 0.92, cover: 0.5, puff: 12,
-      hi: hex('#FFE4F5'), body: hex('#8C7CE2'), shadow: hex('#4C3EB6'), pinkAmt: 0.85,
+    { // far, flatter clouds low over the horizon, lit pink from below
+      count: 6, yMin: 0.8, yMax: 0.9, wMin: 0.08, wMax: 0.15, tall: 0.26, seed: 11, speed: 0.35,
+      tones: ['#6A4EBC', '#B07CDA', '#F0B2E2', '#FFE8F7'], under: '#FF9ED6',
     },
-    { // main bank: tall towers, white-lavender tops, electric-blue bodies, pink undersides
-      base: 0.74, tower: 0.38, seed: 23, speed: 0.8, alpha: 0.98, cover: 0.45, puff: 16,
-      hi: hex('#F7F6FF'), body: hex('#7186EC'), shadow: hex('#2C3AB6'), pinkAmt: 0.65,
+    { // main clouds: white-lavender tops, electric-blue bodies, pink undersides
+      count: 4, yMin: 0.6, yMax: 0.76, wMin: 0.13, wMax: 0.22, tall: 0.38, seed: 23, speed: 0.8,
+      tones: ['#3440B6', '#6A7FE6', '#B6C0FA', '#F6F5FF'], under: '#E58CCB',
     },
   ];
 
   function buildCloudLayer(cfg) {
-    const TH = cfg.tower * H, baseY = cfg.base * H;
-    const y0 = Math.max(0, Math.floor(baseY - TH * 1.45)), y1 = Math.min(H, Math.ceil(baseY + 4 * S)), h = y1 - y0;
-    // periods that divide the width exactly, so each bank repeats with no seam as it drifts
-    const perT = Math.max(2, Math.round(W / (55 * S))), sxT = W / perT;
-    const perP = Math.max(2, Math.round(W / (cfg.puff * S))), sxP = W / perP;
-    const tower = new Float32Array(W), baseLine = new Float32Array(W);
-    for (let x = 0; x < W; x++) {
-      const g = fbm(x / sxT, 3.3, cfg.seed + 3, 3, perT);
-      const env = smooth(1 - cfg.cover - 0.25, 1 - cfg.cover + 0.35, g);
-      tower[x] = TH * Math.pow(env, 0.7) * (0.75 + 0.25 * fbm(x / sxP, 9.1, cfg.seed + 5, 2, perP)); // rounded humps, not peaks
-      baseLine[x] = baseY + (fbm(x / sxP, 1.7, cfg.seed + 9, 2, perP) - 0.5) * 3 * S;
-    }
-    const dens = new Float32Array(W * h).fill(-1);
-    for (let yy = 0; yy < h; yy++) {
-      const y = y0 + yy;
-      for (let x = 0; x < W; x++) {
-        const T = tower[x];
-        if (T < 1) continue;
-        const sH = (baseLine[x] - y) / T; // 0 at the base, 1 at the top of the tower
-        if (sH < -0.2 || sH > 1.45) continue;
-        const n = 0.6 * (1 - billow(x / sxP, y / (cfg.puff * S), cfg.seed, 3, perP)) + 0.4 * fbm(x / sxP, y / (cfg.puff * S), cfg.seed + 2, 3, perP);
-        dens[yy * W + x] = ((1 - sH) * 0.9 + (n - 0.5) * 0.95) * smooth(-0.1, 0.06, sH);
+    const r = rng(cfg.seed);
+    const puffs = [];
+    let top = H, bottom = 0;
+    for (let i = 0; i < cfg.count; i++) {
+      const w = W * (cfg.wMin + r() * (cfg.wMax - cfg.wMin));
+      const cx = ((i + 0.5 + (r() - 0.5) * 0.5) / cfg.count) * W;
+      const base = Math.round(H * (cfg.yMin + r() * (cfg.yMax - cfg.yMin)));
+      const hgt = w * cfg.tall;
+      const n = Math.max(4, Math.round(w / (6 * S)));
+      const list = [];
+      for (let k = 0; k < n; k++) { // a dome of puffs: big in the middle, small at the ends
+        const u = k / (n - 1);
+        const rad = hgt * (0.28 + 0.5 * Math.sin(Math.PI * (0.1 + 0.8 * u))) * (0.85 + r() * 0.3);
+        list.push({ x: cx - w / 2 + u * w, y: base - rad * 0.55 - r() * hgt * 0.15, r: rad, base });
       }
+      for (let k = 0; k < Math.round(n * 0.6); k++) { // cauliflower lumps on top
+        const u = 0.2 + r() * 0.6;
+        const rad = hgt * (0.18 + r() * 0.2);
+        list.push({ x: cx - w / 2 + u * w, y: base - hgt * (0.5 + 0.4 * Math.sin(Math.PI * u)) - rad * 0.2, r: rad, base });
+      }
+      list.sort((a, b) => a.y - b.y); // higher puffs sit behind lower ones
+      for (const q of list) { puffs.push(q); top = Math.min(top, q.y - q.r); }
+      bottom = Math.max(bottom, base);
     }
+    const y0 = Math.max(0, Math.floor(top) - 1), h = Math.min(H, bottom + 1) - y0;
+    const tones = cfg.tones.map(hex), under = hex(cfg.under);
     const base = makeCanvas(W, h), lit = makeCanvas(W, h);
     const bg = base.getContext('2d'), lg = lit.getContext('2d');
     const bi = bg.createImageData(W, h), li = lg.createImageData(W, h);
-    const lx = Math.round(1 * S), ly = Math.round(2 * S); // light from above, slightly right (the comet)
-    const pink = mix(P.pink, P.magenta, 0.2);
+    const Lx = 0.45, Ly = -0.75, Lz = 0.5; // light from above-right, where the comet is
     for (let yy = 0; yy < h; yy++) {
-      const y = y0 + yy;
+      const y = y0 + yy + 0.5;
       for (let x = 0; x < W; x++) {
-        const d = dens[yy * W + x];
-        const a = smooth(0.12, 0.3, d);
-        if (a <= 0.01) continue;
-        const ly2 = yy - ly;
-        const dl = ly2 < 0 ? -1 : dens[ly2 * W + ((x + lx) % W)];
-        const edge = d - Math.max(dl, -0.2); // > 0 where the surface faces the light
-        const T = Math.max(1, tower[x]);
-        const sH = clamp((baseLine[x] - y) / T, 0, 1);
-        const hi = smooth(0.05, 0.3, edge);
-        // puffy lobes inside the mass: bright rounded tops, blue crevices between them
-        const lobe = 1 - billow(x / (sxP * 0.55), y / (cfg.puff * S * 0.55), cfg.seed + 17, 2, perP * 2);
-        let c = mix(cfg.shadow, cfg.body, smooth(-0.1, 0.5, sH) * 0.7 + lobe * 0.3);
-        c = mix(c, cfg.hi, Math.min(1, hi * 0.9 + smooth(0.55, 0.95, lobe) * 0.55 * smooth(0, 0.6, sH) + smooth(0.5, 1, sH) * 0.25));
-        c = mix(c, cfg.shadow, smooth(0.35, 0.1, lobe) * 0.35);
-        c = mix(c, pink, smooth(0.35, 0, sH) * cfg.pinkAmt * (1 - hi * 0.5)); // glow from the horizon below
+        let hit = null, nx = 0, ny = 0;
+        for (const q of puffs) { // last covering puff wins (painter's order)
+          if (y > q.base + 0.5) continue;
+          for (let o = -W; o <= W; o += W) {
+            const dx = (x + 0.5 - q.x - o) / q.r, dy = (y - q.y) / q.r;
+            if (dx * dx + dy * dy <= 1) { hit = q; nx = dx; ny = dy; }
+          }
+        }
+        if (!hit) continue;
+        const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+        let l = nx * Lx + ny * Ly + nz * Lz; // -1..1
+        l = l * 0.5 + 0.5 + BAYER[((yy & 3) << 2) | (x & 3)] * 0.1;
+        let c = tones[clamp(Math.floor(l * 4.3 - 0.85), 0, 3)];
+        const fromBase = hit.base - y;
+        if ((ny > 0.35 && l < 0.58) || fromBase < 1.2 * S) c = under; // pink glow on the round bellies and flat underside
         const i = (yy * W + x) * 4;
-        bi.data[i] = c[0]; bi.data[i + 1] = c[1]; bi.data[i + 2] = c[2];
-        bi.data[i + 3] = a * cfg.alpha * 255;
-        const lc = mix(P.cyan, [255, 255, 255], hi * 0.6);
+        bi.data[i] = c[0]; bi.data[i + 1] = c[1]; bi.data[i + 2] = c[2]; bi.data[i + 3] = 255;
+        const lc = l > 0.6 ? [255, 255, 255] : P.cyan;
         li.data[i] = lc[0]; li.data[i + 1] = lc[1]; li.data[i + 2] = lc[2];
-        li.data[i + 3] = a * (0.12 + hi * 0.88) * 255;
+        li.data[i + 3] = (l > 0.6 ? 0.9 : 0.25) * 255;
       }
     }
     bg.putImageData(bi, 0, 0);
@@ -235,25 +235,21 @@
   }
 
   // ---------- ground: a grassy slope rising to the right, with someone sitting on it ----------
-  // In profile: sitting with a knee drawn up, arm resting on it, facing the comet.
+  // Sitting on the hilltop, knees up, looking up at the comet.
   const PERSON = [
-    '..........###...',
-    '.........#####..',
-    '.........#####..',
-    '.........#####..',
-    '..........###...',
-    '.........####...',
-    '........######..',
-    '.......#######..',
-    '......########..',
-    '....##.#######..',
-    '...###..######..',
-    '..####...#####..',
-    '..###....######.',
-    '..###....######.',
-    '.####...#######.',
-    '################',
-    '################',
+    '......###....',
+    '.....#####...',
+    '.....#####...',
+    '......####...',
+    '.......##....',
+    '.......####..',
+    '......######.',
+    '..##########.',
+    '.###########.',
+    '.##.########.',
+    '.##..#######.',
+    '.##...######.',
+    '#############',
   ];
 
   function smoothBitmap(rows, k) {
@@ -277,22 +273,36 @@
     groundLayer = makeCanvas(W, H);
     const g = groundLayer.getContext('2d');
     const r = rng(42);
-    const hillY = (x) => H * (0.99 - 0.2 * Math.pow(x / W, 1.15)) + Math.sin(x / (9 * S)) * 0.8 * S +
-      (fbm(x / (12 * S), 4.5, 44, 3) - 0.5) * 4 * S;
+    // distant ridges on the left, then a round hill on the right with its crest against the sky
+    const ridge = (yb, amp, f, col, rim) => {
+      for (let x = 0; x < W; x++) {
+        const y = Math.round(H * yb + (fbm(x / (f * S), yb * 10, 31, 3) - 0.5) * amp * S);
+        g.fillStyle = css(col); g.fillRect(x, y, 1, H - y);
+        if (rim) { g.fillStyle = css(rim); g.fillRect(x, y, 1, 1); }
+      }
+    };
+    ridge(0.88, 10, 30, hex('#2C2672'), hex('#4D46A6'));
+    ridge(0.94, 6, 18, hex('#141040'), null);
+    const crestX = W * 0.8, crestY = H * 0.67;
+    const hillY = (x) => {
+      const d = x < crestX ? (crestX - x) / (W * 0.4) : (x - crestX) / (W * 0.45);
+      return crestY + H * 0.36 * Math.pow(Math.min(d, 1.4), 1.7) + (fbm(x / (10 * S), 4.5, 44, 3) - 0.5) * 2.5 * S;
+    };
     hillTop = new Int16Array(W);
     for (let x = 0; x < W; x++) hillTop[x] = Math.round(hillY(x));
     for (let x = 0; x < W; x++) {
       const top = hillTop[x];
-      g.fillStyle = css(mix(P.ground, P.rim, 0.25)); g.fillRect(x, top, 1, 1);
+      if (top >= H) continue;
+      g.fillStyle = css(P.rim); g.fillRect(x, top, 1, 1);
       g.fillStyle = css(P.ground); g.fillRect(x, top + 1, 1, H - top);
     }
     // the person, sitting on the slope
-    const fig = smoothBitmap(PERSON, 1.3 * S);
+    const fig = smoothBitmap(PERSON, 1.15 * S);
     const PW = fig[0].length, PH = fig.length;
-    const px = Math.round(W * 0.74 - PW / 2);
+    const px = Math.round(crestX - PW * 0.7);
     let base = H;
     for (let x = px; x < px + PW; x++) base = Math.min(base, hillTop[x]);
-    const top = base - PH + Math.round(2 * S); // lower body sits in the grass
+    const top = base - PH + 1; // sitting right on the crest
     g.fillStyle = css(P.ground);
     fig.forEach((row, y) => { for (let x = 0; x < PW; x++) if (row[x] === '#') g.fillRect(px + x, top + y, 1, 1); });
     for (let x = px; x < px + PW; x++) g.fillRect(x, top + PH, 1, Math.max(0, hillTop[x] - top - PH + 2));
@@ -312,10 +322,10 @@
       const hx = clamp(x, 0, W - 1);
       const near = clamp(x / W, 0, 1); // the slope comes closer on the right
       const clump = fbm(x / (6 * S), 1.5, 61, 3); // smooth variation in height along the hill
-      const count = r() < 0.8 ? 1 : 0;
+      const count = hillTop[hx] < H && r() < 0.55 ? 1 : 0;
       for (let k = 0; k < count; k++) {
-        let h = (1.5 + clump * clump * (5 + near * 12) + r() * r() * 6) * S;
-        if (x > px - 2 && x < px + PW + 2) h = Math.min(Math.max(h, 2 * S), 4 * S); // grass in front of the sitter
+        let h = (0.8 + clump * clump * (3 + near * 4) + r() * r() * 3) * S;
+        if (x > px - 2 && x < px + PW + 2) h = Math.min(h, 1.5 * S); // keep the sitter visible
         blades.push({
           x, y: hillTop[hx] + 1 + Math.floor(r() * 2 * S), h,
           bend: (0.15 + r() * 0.3) * h * (r() < 0.8 ? 1 : -1), phase: r() * 6.28, lit: r() < 0.14, litAt: 0.5 + r() * 0.5,
@@ -323,9 +333,9 @@
       }
     }
     // tall foreground grass at the bottom-right
-    for (let k = 0; k < Math.round(W * 0.1); k++) {
-      const x = Math.round(W * (0.6 + r() * 0.42));
-      const h = (10 + r() * 20) * S;
+    for (let k = 0; k < Math.round(W * 0.05); k++) {
+      const x = Math.round(W * (0.86 + r() * 0.16));
+      const h = (5 + r() * 10) * S;
       blades.push({ x, y: H + 2, h, bend: (0.1 + r() * 0.35) * h * (r() < 0.75 ? 1 : -1), phase: r() * 6.28, lit: r() < 0.18, litAt: 0.5 + r() * 0.5 });
     }
   }
@@ -359,7 +369,7 @@
 
   const comet = { x: 0, y: 0, dx: 0, dy: 0, L: 120 };
   function cometAt(time) {
-    const L = Math.max(150 * S, W * 0.8); // long sweeping tail
+    const L = Math.max(140 * S, W * 0.6); // long sweeping tail
     let dx = -1, dy = 0.3;
     const m = Math.hypot(dx, dy); dx /= m; dy /= m;
     const sx = W + 6 * S, sy = H * 0.05;
@@ -373,7 +383,7 @@
   function drawTail(time) {
     const { x: hx, y: hy, dx, dy, L } = comet;
     const nx = -dy, ny = dx; // perpendicular, pointing up-left
-    const curve = -L * 0.16; // the tail arcs upward toward the top-right
+    const curve = -L * 0.1; // the tail arcs upward toward the top-right
     const tx = hx - dx * L, ty = hy - dy * L;
     const pad = 34 * S;
     const bx = Math.max(0, Math.floor(Math.min(hx, tx) - pad));
@@ -396,21 +406,23 @@
           const across = rx * nx + ry * ny - curveLUT[ti] * curve;
           const front = along < 0 ? Math.exp(-((along * invS / 2.5) ** 2)) : 1;
           // the wide prismatic dust tail
-          const wd = (3 + t * 40) * S;
-          const dd = across / wd, p = dd < 0 ? -dd : dd;
-          if (p < GAUSS_MAX) {
-            const band = 0.75 + 0.25 * fsin(dd * 9 + along * invS * 0.015 - time * 0.7);
-            const a = bandLUT[(p * GAUSS_K) | 0] * fadeLUT[ti] * front * band * 0.95;
-            let k = ((-dd / (2 * GAUSS_MAX) + 0.5) * (LUT_N - 1) + 0.5) | 0;
-            k = (k < 0 ? 0 : k > LUT_N - 1 ? LUT_N - 1 : k) * 3;
-            r += PRISM[k] * a; g += PRISM[k + 1] * a; b += PRISM[k + 2] * a;
+          const wd = (1.5 + t * 22) * S;
+          const dd = across / wd + 0.06 * fsin(along * invS * 0.04 - time * 0.9) * t, p = dd < 0 ? -dd : dd;
+          if (p < 1.25) {
+            // six separate strands, each one flat colour, with darker gaps between them
+            const s = (-dd / 1.25 * 0.5 + 0.5) * 6, k = s | 0, f = s - k;
+            const strand = 0.3 + 0.7 * fsin(Math.PI * f);
+            let a = (p < 1 ? 1 : (1.25 - p) * 4) * fadeLUT[ti] * front * strand;
+            a = Math.floor(a * 5 + 0.5 + BAYER[((py & 3) << 2) | (px & 3)]) / 5; // posterized, dithered
+            const ci = ((Math.min(k, 5) + 0.5) / 6 * (LUT_N - 1) | 0) * 3;
+            r += PRISM[ci] * a; g += PRISM[ci + 1] * a; b += PRISM[ci + 2] * a;
           }
           // a second, fainter pink-violet stream running alongside
           if (t > 0.08) {
-            const w2 = (2 + t * 22) * S;
-            const d2 = (across - wd * 1.55) / w2, p2 = d2 < 0 ? -d2 : d2;
+            const w2 = (1 + t * 9) * S;
+            const d2 = (across - wd * 1.7) / w2, p2 = d2 < 0 ? -d2 : d2;
             if (p2 < GAUSS_MAX) {
-              const a = gaussLUT[(p2 * GAUSS_K) | 0] * fadeLUT[ti] * smooth(0.08, 0.3, t) * 0.55;
+              const a = Math.floor(gaussLUT[(p2 * GAUSS_K) | 0] * fadeLUT[ti] * smooth(0.08, 0.3, t) * 0.5 * 4 + 0.5 + BAYER[((py & 3) << 2) | (px & 3)]) / 4;
               r += 214 * a; g += 120 * a; b += 230 * a;
             }
           }
@@ -442,10 +454,10 @@
     ctx.imageSmoothingEnabled = true;
     const pulse = 0.9 + 0.1 * Math.sin(time * 2.7);
     ctx.globalAlpha = pulse;
-    const s = 34 * S;
+    const s = 22 * S;
     ctx.drawImage(bloom, x - s / 2, y - s / 2, s, s);
-    ctx.globalAlpha = 0.4 * pulse;
-    ctx.drawImage(bloom, x - 40 * S, y - 40 * S, 80 * S, 80 * S);
+    ctx.globalAlpha = 0.3 * pulse;
+    ctx.drawImage(bloom, x - 24 * S, y - 24 * S, 48 * S, 48 * S);
     ctx.imageSmoothingEnabled = false;
     const spawn = reduced ? 0.3 : 0.9;
     for (let n = Math.floor(spawn + Math.random()); n > 0; n--) {
@@ -464,9 +476,13 @@
       ctx.fillRect(Math.floor(p.x), Math.floor(p.y), 1, 1);
     }
     ctx.globalAlpha = 1;
+    // a crisp four-point sparkle at the nucleus
+    const fx = Math.floor(x), fy = Math.floor(y), arm = Math.max(2, Math.round(3 * S * pulse));
+    ctx.fillStyle = 'rgba(200,250,255,0.55)';
+    ctx.fillRect(fx - arm, fy, arm * 2 + 1, 1);
+    ctx.fillRect(fx, fy - arm, 1, arm * 2 + 1);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(Math.floor(x) - 1, Math.floor(y), 3, 1);
-    ctx.fillRect(Math.floor(x), Math.floor(y) - 1, 1, 3);
+    ctx.fillRect(fx - 1, fy - 1, 3, 3);
     ctx.globalCompositeOperation = 'source-over';
   }
 
