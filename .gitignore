@@ -1,0 +1,13 @@
+# build output (zips are attached to GitHub Releases, not committed)
+dist/
+*.zip
+
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# written by Chrome when the theme is loaded unpacked
+Cached Theme.pak
